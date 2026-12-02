@@ -34,6 +34,18 @@ Explications détaillées (motivations, méthode, tests, résultats) : [docs/red
 Présentation : [presentation/reduction_lineaire.pdf](presentation/reduction_lineaire.pdf)
 (figures : `python3 presentation/figures.py`, puis `pdflatex reduction_lineaire.tex` deux fois dans `presentation/`).
 
+## Vérification et validation (parties 1 et 2)
+
+Vérification du code (`validation/valid_*.py` : solutions et espérances exactes) puis vérification de la solution sur
+les cas de production (`validation/verif_*.py`). On mesure les erreurs d'espace et de temps, on confronte le Monte Carlo
+à des références exactes (affinité en source, Gauss-Hermite en conductivité) et on mesure le biais du réduit dans la
+propagation d'incertitude. Bilan d'erreur sur E[T*] : le Monte Carlo à 500 tirages et la définition de T (moyenne des
+nœuds = +2 % sur ∫u) dominent, à ≈ 1.5e-3 ; l'espace et le temps sont 45 à 3000 fois plus petits.
+
+Note : [docs/validation.md](docs/validation.md). Présentation : [presentation/validation.pdf](presentation/validation.pdf)
+(figures : `python3 presentation/figures_validation.py` après les trois scripts `verif_*`, puis `pdflatex validation.tex`
+deux fois dans `presentation/`).
+
 ## Installation
 
     pip install -r requirements.txt
@@ -46,6 +58,10 @@ Présentation : [presentation/reduction_lineaire.pdf](presentation/reduction_lin
     python3 validation/valid_monte_carlo.py  # Monte Carlo contre des espérances exactes
     python3 main_reduction.py                # modèle réduit linéaire, les deux cas (~5 s, après main.py)
     python3 validation/valid_reduction_lineaire.py   # propriétés exactes de la réduction linéaire
+    python3 validation/verif_solveur.py      # erreurs d'espace et de temps sur les cas de production (~10 s, après main.py)
+    python3 validation/verif_monte_carlo.py  # Monte Carlo contre références exactes : 1/sqrt(n), couverture de l'IC (~2 min)
+    python3 validation/verif_reduction.py    # réduit dans la propagation d'incertitude : biais, apprentissage (~20 s)
+    python3 presentation/figures_validation.py   # figures de la note et de la présentation de validation
 
 Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`.
 
@@ -60,9 +76,12 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
     reduction/
         lineaire.py      POD, sous-espace actif, dynamique latente de Galerkin
         affichage.py     figure de synthèse du modèle réduit
-    validation/          validation du solveur, du Monte Carlo et de la réduction
-    docs/                note détaillée sur le modèle réduit linéaire
-    presentation/        présentation Beamer et script de ses figures
+    validation/
+        valid_*.py       vérification du code : solutions et espérances exactes
+        verif_*.py       vérification de la solution sur les cas de production
+        references.py    références exactes (affinité, Gauss-Hermite) indépendantes du Monte Carlo
+    docs/                notes détaillées : modèle réduit linéaire, vérification et validation
+    presentation/        présentations Beamer et scripts de leurs figures
     main.py              étude Monte Carlo des deux cas
     main_reduction.py    modèle réduit linéaire des deux cas
     visualiser.py        figures du régime transitoire

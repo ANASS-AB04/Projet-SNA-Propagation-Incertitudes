@@ -1,0 +1,166 @@
+% Présentation courte : vérification et validation du solveur, du Monte Carlo et du réduit linéaire (parties 1 et 2)
+% Compilation : cd presentation && pdflatex validation.tex && pdflatex validation.tex
+% Figures : python3 presentation/figures_validation.py (après les trois scripts validation/verif_*.py)
+\documentclass[aspectratio=169, 11pt]{beamer}
+\usetheme[progressbar=frametitle, numbering=fraction, sectionpage=none]{metropolis}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage{booktabs}
+\graphicspath{{figures/}}
+
+\definecolor{bleu}{HTML}{1F4E79}
+\definecolor{rouge}{HTML}{B22222}
+\setbeamercolor{alerted text}{fg=rouge}
+
+\newcommand{\cit}[1]{{\footnotesize\textcolor{gray}{[#1]}}}   % citation dans le texte
+
+\title{Vérification et validation}
+\subtitle{Solveur, Monte Carlo et réduit linéaire de la chaleur 1D à données aléatoires}
+\author{Anass Aboufadel}
+\date{Décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Quoi vérifier, et à quel niveau}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \small Trois niveaux \cit{Oberkampf \& Roy, 2010} :
+      \begin{itemize}\small
+        \item \textbf{Code} : résout-il les équations écrites ? Solutions exactes, ordre observé.
+        \item \textbf{Solution} : quelle erreur sur les \alert{calculs de production} ? Espace, temps, Monte Carlo,
+          réduction.
+        \item \textbf{Validation} : sans données expérimentales, références \emph{indépendantes} (exactes,
+          quadrature) et réduit contre complet.
+      \end{itemize}
+      {\footnotesize Deux cas séparés ($M = 3$, $N = 50$), observable $T$ = moyenne des nœuds.}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \footnotesize\setlength{\tabcolsep}{4pt}
+      \textbf{Code} (scripts existants) \cit{Roache, 2002}\par\smallskip
+      \begin{tabular}{lr}
+        \toprule
+        Test & Résultat \\
+        \midrule
+        Transitoire exact, manufacturé & ordre 2.00 \\
+        Bicouche, interface sur un nœud & $4\cdot10^{-16}$ \\
+        Monte Carlo, 4 cas jouets exacts & dans l'IC \\
+        POD, Galerkin, intégration exacte & $10^{-15}$ à $10^{-9}$ \\
+        \bottomrule
+      \end{tabular}
+      \par\medskip
+      Ces cas ont $k$ constant ou des interfaces sur des nœuds : ils ne disent rien de l'erreur sur les vrais
+      matériaux. \alert{Suite : vérification de la solution.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Espace : l'ordre dépend des interfaces}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_espace}
+  \begin{itemize}\footnotesize
+    \item \textbf{Conductivité} : ordre 2 si $N + 1$ est multiple de 3 (production), 1 sinon. À $N = 50$, erreur
+      $5\cdot10^{-5}$, GCI $6\cdot10^{-5}$ \cit{Roache, 1998}. \textbf{Source} : ordre 1 (source prise aux nœuds),
+      2 si on la moyenne sur la maille.
+    \item \textbf{Observable} : moyenne des nœuds $= (1 + 1/N)\,h\sum u_i$, soit \alert{+2\,\%} sur $\int u$. Gardée :
+      les comparaisons appariées n'en dépendent pas.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Temps et retour à l'équilibre}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_temps}
+  \begin{itemize}\footnotesize
+    \item Erreur du BDF $\propto$ rtol ; à la tolérance de production : $\le 5\cdot10^{-7}$ \cit{Hairer \& Wanner, 1996}.
+    \item Pente mesurée $= \lambda_1(A(\nu))$ à $10^{-5}$ près. À $t_f = 1$, le matériau le plus lent est encore à
+      $3\cdot10^{-3}$ de l'équilibre : $T^*$ est calculé par \texttt{stationnaire}.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Monte Carlo : des références exactes}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_references}
+  \begin{itemize}\footnotesize
+    \item \textbf{Source} : $u(t; s)$ affine en $s$, donc $E[T] = T(E[s])$, $\operatorname{Var} T = \tfrac{1}{12}\sum_m g_m^2$
+      (4 résolutions) ; redonne les 500 trajectoires de \texttt{main.py} à $10^{-6}$. $E[T^*] = 0.084967$.
+    \item \textbf{Conductivité} : Gauss--Hermite tensorisée en $\log k$, spectrale \cit{Xiu, 2010}.
+      $E[T^*] = 0.086544$.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Convergence de l'estimateur ($R = 200$ répétitions)}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_convergence_mc}
+  \begin{itemize}\footnotesize
+    \item RMSE en $\sigma/\sqrt n$, pentes $-0.50 \pm 0.03$ \cit{Caflisch, 1998} ; loi en $0.87/\sqrt n$, sous la borne
+      DKW \cit{Massart, 1990}.
+    \item IC à 95\,\% calibré pour $n \ge 100$ ; il \alert{sous-couvre} aux petits $n$ (0.91) : le théorème central
+      limite n'est qu'asymptotique.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Run de production (graine 2026) : la source sort de son IC}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_production}
+  \begin{itemize}\footnotesize
+    \item Conductivité : $0.08742 \pm 0.00158$ contre $0.08654$. Source : $0.08681 \pm 0.00135$ contre $0.08497$,
+      \alert{$z = +2.7$}.
+    \item Cause : $\bar s_2 = 1.0435$ (3.4$\sigma$, KS $p = 0.003$), la zone qui pèse le plus sur $T$. Une chance sur
+      135, IC bien calibré : pas un bug. \textbf{On garde la graine.}
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Le réduit dans la boucle d'incertitude}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_reduit_uq}
+  \begin{itemize}\footnotesize
+    \item Décomposition affine hors ligne / en ligne \cit{Benner et al., 2015} : 0.25\,$\mu$s par tirage contre 0.2\,ms.
+    \item Biais exact du réduit 2/2 en conductivité : $-0.4$\,\%, \alert{4.6 fois sous l'IC} à $n = 500$, dépassé vers
+      $n \approx 10^4$ : au-delà, 3/3 ou multifidélité \cit{Peherstorfer et al., 2018}.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Apprentissage et erreur selon $t$}
+  \centering\includegraphics[width=\textwidth, height=0.66\textheight, keepaspectratio]{v_apprentissage}
+  \begin{itemize}\footnotesize
+    \item Erreur stable dès 25 matériaux. Source : sous-espace actif exact dès un matériau ($J$ constant)
+      \cit{Constantine, 2015}, et toute l'erreur à $d_u = 2$ est de la projection.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Bilan d'erreur sur $E[T^*]$}
+  \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_bilan}
+  \begin{itemize}\footnotesize
+    \item Espace et temps 45 à 3000 fois sous l'erreur statistique. Dominent, à $\approx 1.5\cdot10^{-3}$ : le Monte
+      Carlo à 500 tirages et la définition de $T$. Réduit 2/2 valide jusqu'à $n \approx 10^4$.
+    \item À faire : $T = h\sum u_i$, source moyennée sur la maille, garder $N + 1$ multiple de 3.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Références}
+  \scriptsize\setlength{\parskip}{4pt}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Benner et al., 2015]} P. Benner, S. Gugercin, K. Willcox, A survey of projection-based model reduction methods for parametric dynamical systems, \emph{SIAM Review} 57(4):483--531.\par
+      \textcolor{gray}{[Caflisch, 1998]} R. E. Caflisch, Monte Carlo and quasi-Monte Carlo methods, \emph{Acta Numerica} 7:1--49.\par
+      \textcolor{gray}{[Constantine, 2015]} P. G. Constantine, \emph{Active Subspaces: Emerging Ideas for Dimension Reduction in Parameter Studies}, SIAM.\par
+      \textcolor{gray}{[Hairer \& Wanner, 1996]} E. Hairer, G. Wanner, \emph{Solving Ordinary Differential Equations II: Stiff and Differential-Algebraic Problems}, Springer.\par
+      \textcolor{gray}{[Massart, 1990]} P. Massart, The tight constant in the Dvoretzky--Kiefer--Wolfowitz inequality, \emph{Ann. Probab.} 18(3):1269--1283.\par
+    \end{column}
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Oberkampf \& Roy, 2010]} W. L. Oberkampf, C. J. Roy, \emph{Verification and Validation in Scientific Computing}, Cambridge University Press.\par
+      \textcolor{gray}{[Peherstorfer et al., 2018]} B. Peherstorfer, K. Willcox, M. Gunzburger, Survey of multifidelity methods in uncertainty propagation, inference, and optimization, \emph{SIAM Review} 60(3):550--591.\par
+      \textcolor{gray}{[Roache, 1998]} P. J. Roache, \emph{Verification and Validation in Computational Science and Engineering}, Hermosa.\par
+      \textcolor{gray}{[Roache, 2002]} P. J. Roache, Code verification by the method of manufactured solutions, \emph{J. Fluids Eng.} 124(1):4--10.\par
+      \textcolor{gray}{[Xiu, 2010]} D. Xiu, \emph{Numerical Methods for Stochastic Computations: A Spectral Method Approach}, Princeton University Press.\par
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}
