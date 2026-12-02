@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy import stats
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))                                    # rend les paquets importables
@@ -70,7 +71,7 @@ def fig_spectres():
     centres = 0.2 + 0.6 * t                                        # bosse transportée à vitesse 0.6
     transport = np.exp(-((x[None, :] - centres[:, None]) / 0.08) ** 2)
     spectres = {NOMS[n]: charger(n)[1]["sv"] for n in NOMS}
-    spectres["Transport d'une bosse (comparaison)"] = np.linalg.svd(transport - transport.mean(0), compute_uv=False)
+    spectres["Bosse transportée (synthétique)"] = np.linalg.svd(transport - transport.mean(0), compute_uv=False)
     fig, ax = plt.subplots(1, 2, figsize=(6.2, 2.5))
     for (nom, s), style in zip(spectres.items(), ("o-", "s-", "^--")):
         k = np.arange(1, 21)
@@ -87,7 +88,7 @@ def fig_spectre_erreur():
     x, t = mc["x"], mc["t"]
     transport = np.exp(-((x[None, :] - (0.2 + 0.6 * t)[:, None]) / 0.08) ** 2)
     spectres = {NOMS[n]: charger(n)[1]["sv"] for n in NOMS}
-    spectres["Transport d'une bosse"] = np.linalg.svd(transport - transport.mean(0), compute_uv=False)
+    spectres["Bosse transportée (synthétique)"] = np.linalg.svd(transport - transport.mean(0), compute_uv=False)
     fig, ax = plt.subplots(figsize=(3.4, 2.6))
     d = np.arange(1, 16)
     for (nom, s), style in zip(spectres.items(), ("o-", "s-", "^--")):
@@ -170,6 +171,31 @@ def fig_statistiques():
     sauver(fig, "statistiques")
 
 
+def fig_lois():
+    """Lois de T(t) à deux instants et de T* : Monte Carlo contre modèle réduit, sur les mêmes 500 matériaux.
+
+    W_1 / sigma : distance de Wasserstein-1 entre les deux lois empiriques, rapportée à l'écart-type du Monte Carlo.
+    """
+    instants = (0.04, 0.2)
+    fig, ax = plt.subplots(2, 3, figsize=(6.2, 3.9))
+    for ligne, nom in zip(ax, NOMS):
+        mc, r = charger(nom)
+        t = mc["t"]
+        T_mc, T_rom = mc["u"].mean(axis=2), (r["ubar"] + r["z"] @ r["V"].T).mean(axis=2)
+        paires = [(f"$T(t = {ti:g})$", T_mc[:, j], T_rom[:, j]) for ti in instants for j in [np.abs(t - ti).argmin()]]
+        paires.append(("$T^*$ (équilibre)", r["T_eq_mc"], (r["ubar"] + r["z_eq"] @ r["V"].T).mean(axis=1)))
+        for a, (titre, A, B) in zip(ligne, paires):
+            bins = np.histogram_bin_edges(np.concatenate([A, B]), 25)
+            a.hist(A, bins, density=True, alpha=0.5, label="Monte Carlo (500 résolutions complètes)")
+            a.hist(B, bins, density=True, histtype="step", lw=1.4, label="modèle réduit (mêmes matériaux)")
+            a.set_ylim(top=1.3 * a.get_ylim()[1])
+            w = stats.wasserstein_distance(A, B) / A.std(ddof=1)
+            a.text(0.03, 0.95, f"$W_1/\\sigma = {w:.2f}$", transform=a.transAxes, va="top", fontsize=7.5)
+            a.set(title=titre, xlabel="$T$")
+        ligne[0].set_ylabel(f"{NOMS[nom].replace(' aléatoire', '')}\ndensité")
+    sauver(fig, "lois", legende=ax[0, 0], ncol=2)
+
+
 def fig_validation():
     """Avec d_u = N et d_nu = M, le modèle réduit redonne le modèle complet (conductivité, matériau non vu)."""
     cas = CAS["conductivite"]
@@ -192,6 +218,6 @@ def fig_validation():
 
 if __name__ == "__main__":
     SORTIE.mkdir(exist_ok=True)
-    for f in (fig_probleme, fig_spectres, fig_spectre_erreur, fig_materiau, fig_erreurs, fig_plan_latent, fig_statistiques, fig_validation):
+    for f in (fig_probleme, fig_spectres, fig_spectre_erreur, fig_materiau, fig_erreurs, fig_plan_latent, fig_statistiques, fig_lois, fig_validation):
         f()
         print(f"{f.__name__} : OK")

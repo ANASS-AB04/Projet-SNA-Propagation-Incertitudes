@@ -9,7 +9,7 @@
 \usepackage{booktabs}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta, positioning}
-\graphicspath{{figures/}}
+\graphicspath{{figures/}{../resultats/}}
 
 \definecolor{bleu}{HTML}{1F4E79}
 \definecolor{rouge}{HTML}{B22222}
@@ -79,8 +79,8 @@
     \begin{column}{0.44\textwidth}
       \centering
       \includegraphics[width=\textwidth]{spectre_erreur}
-      {\footnotesize Transport : $\approx 10$ modes pour $10^{-2}$, d'où les décodeurs non linéaires
-      \cit{Lee \& Carlberg, 2020}. Ici, 3 modes suffisent.}
+      {\footnotesize Bosse \emph{synthétique} (générée par le code) : $\approx 10$ modes pour $10^{-2}$, d'où les
+      décodeurs non linéaires \cit{Lee \& Carlberg, 2020}. Ici, 3 suffisent.}
     \end{column}
   \end{columns}
 \end{frame}
@@ -130,13 +130,18 @@
       \end{itemize}
     \end{column}
     \begin{column}{0.41\textwidth}
-      \centering\includegraphics[height=0.74\textheight]{materiau}
+      \centering\includegraphics[height=0.68\textheight]{materiau}
+
+      {\footnotesize bleu : variabilité de $\nu$ ; orange : effet sur la solution}
     \end{column}
   \end{columns}
 \end{frame}
 
 % -----------------------------------------------------------------------------------------------------
 \begin{frame}{Validation : tests élémentaires}
+  \noindent{\small But : vérifier que le code fait \emph{exactement} ce que disent les formules, sur des cas dont la réponse est
+  connue (écart attendu : précision machine).}
+  \vspace{0.3em}
   \begin{columns}[c]
     \begin{column}{0.55\textwidth}
       \footnotesize\setlength{\tabcolsep}{4pt}
@@ -175,15 +180,32 @@
 \end{frame}
 
 % -----------------------------------------------------------------------------------------------------
-\begin{frame}{Plan latent et propagation de l'incertitude ($d_u = d_\nu = 2$)}
+\begin{frame}{Plan latent $(z_1, z_2)$ : $d_u = d_\nu = 2$}
   \centering
   \includegraphics[height=0.56\textheight]{plan_latent}
   \begin{itemize}\small
     \item Toutes les trajectoires partent de $z_0$ et rejoignent $z^*(\eta)$ : c'est le plan de la Liouville
       (partie 3).
-    \item Face au Monte Carlo (500 matériaux) : $E[T^*]$ passe de $0.0874$ à $0.0870$ et de $0.0868$ à $0.0868$,
-      écarts dans l'IC à 95\,\% ; coût par matériau divisé par $\approx 75$.
+    \item Pointillés : modèle complet encodé $E_u(u(t))$, superposé au réduit : la fermeture, vue dans le plan.
   \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Synthèse : conductivité aléatoire}
+  \centering
+  \includegraphics[height=0.76\textheight]{reduction_lineaire_conductivite}
+
+  {\scriptsize Lois (en bas) : Monte Carlo (500 résolutions complètes) contre réduit, mêmes matériaux.
+  $E[T^*]$ : $0.0874 \to 0.0870$, dans l'IC à 95\,\%.\par}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Synthèse : source aléatoire}
+  \centering
+  \includegraphics[height=0.76\textheight]{reduction_lineaire_source}
+
+  {\scriptsize $E[T^*]$ : $0.0868 \to 0.0868$. Lois de $T$ : distance de Wasserstein $W_1/\sigma \leq 0.05$ à tous les
+  instants, deux cas \cit{Villani, 2009}.\par}
 \end{frame}
 
 % -----------------------------------------------------------------------------------------------------
@@ -222,6 +244,7 @@
       \textcolor{gray}{[Iollo]} A. Iollo, \emph{Réduction d'incertitude par l'équation de Liouville}, support de cours.\par
       \textcolor{gray}{[Lee \& Carlberg, 2020]} K. Lee, K. Carlberg, Model reduction of dynamical systems on nonlinear manifolds using deep convolutional autoencoders, \emph{J. Comput. Phys.} 404:108973.\par
       \textcolor{gray}{[Ronneberger et al., 2015]} O. Ronneberger, P. Fischer, T. Brox, U-Net: convolutional networks for biomedical image segmentation, \emph{MICCAI}.\par
+      \textcolor{gray}{[Villani, 2009]} C. Villani, \emph{Optimal Transport: Old and New}, Springer.\par
     \end{column}
   \end{columns}
 \end{frame}

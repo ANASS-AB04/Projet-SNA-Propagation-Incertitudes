@@ -317,6 +317,26 @@ Ce plan montre déjà la structure de la future Liouville :
 - **Coût en ligne** : environ 15 ms par matériau pour le modèle complet (BDF), contre 0.2 ms pour le modèle réduit,
   soit environ 75 fois moins.
 
+**Lois de $T$ au cours du temps.**
+
+<p align="center"><img src="../presentation/figures/lois.png" width="85%"></p>
+
+On compare les lois empiriques du Monte Carlo et du modèle réduit, sur les mêmes 500 matériaux : l'écart ne vient que
+du modèle réduit. La mesure est la distance de Wasserstein-1 rapportée à l'écart-type du Monte Carlo, $W_1/\sigma$
+(Villani, 2009).
+
+| | $T(0.04)$ | $T(0.2)$ | $T^*$ |
+|---|---|---|---|
+| Conductivité | 0.02 | 0.03 | 0.03 |
+| Source | 0.05 | 0.01 | 0.01 |
+
+- Sur les 100 matériaux de test seuls, l'accord est le même : $W_1/\sigma$ vaut 0.03 en conductivité et entre 0.02 et
+  0.05 en source.
+- Les quantiles 5 % / 50 % / 95 % de $T^*$ concordent : 0.061 / 0.086 / 0.121 pour le Monte Carlo contre 0.061 /
+  0.086 / 0.119 pour le réduit en conductivité, et 0.061 / 0.088 / 0.110 dans les deux cas en source.
+- La seule différence visible est une queue haute légèrement sous-estimée en conductivité. Elle vient des matériaux
+  très contrastés du §7.1.
+
 ## 8. Bilan et suite
 
 **Bilan.**
@@ -378,6 +398,7 @@ Le fichier `resultats/reduction_lineaire_{cas}.npz` contient :
   <https://doi.org/10.1007/BF02288367>
 - P. G. Constantine, *Active Subspaces: Emerging Ideas for Dimension Reduction in Parameter Studies*, SIAM, 2015.
   <https://doi.org/10.1137/1.9781611973860>
+- C. Villani, *Optimal Transport: Old and New*, Springer, 2009. <https://doi.org/10.1007/978-3-540-71050-9>
 - P. Baldi, K. Hornik, Neural networks and principal component analysis: learning from examples without local minima,
   *Neural Networks* 2(1):53–58, 1989. <https://doi.org/10.1016/0893-6080(89)90014-2>
 - K. Lee, K. Carlberg, Model reduction of dynamical systems on nonlinear manifolds using deep convolutional
