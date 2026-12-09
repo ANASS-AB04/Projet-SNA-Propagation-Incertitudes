@@ -3,7 +3,11 @@
 Chaque test compare à une valeur connue et s'arrête sur un assert s'il sort de sa tolérance :
     1. métriques pondérées (nœuds QMC, cellules de volumes finis) : quantiles moyens d'une loi discrète pondérée
        contre quantiles_moyens (poids égaux) et contre scipy (W1 exact, poids multiples de 1/L), formules fermées,
-       moments pondérés.
+       moments pondérés ;
+    2. interface commune des modèles (reduction/modeles.py) : ModeleComplet = ChaleurJAX, trajectoires latentes de
+       la POD = GalerkinLineaire et décodage identique au bit près à ModelePOD.trajectoires.
+
+Prérequis : main.py (POD), main_pinn.py (PINN).
 """
 import sys
 import time
@@ -14,8 +18,13 @@ from scipy import stats
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))                                    # rend les paquets importables
+from chaleur.solveurs_jax import ChaleurJAX                            # float64 de JAX : en premier
 from chaleur import metriques as met
+from chaleur.cas import CAS, M
+from chaleur.monte_carlo import tirer
+from reduction.modeles import ModeleParametrique, charger_modele
 
+t = np.linspace(0, 1, 51)
 debut = time.perf_counter()
 
 
@@ -72,5 +81,32 @@ print(f"  quantiles moyens, poids égaux : {e_egaux:.0e} (n = 2^k), {e_quelconqu
       f"croissante : {bool(np.all(np.diff(Q, axis=0) >= 0))}")
 assert e_egaux == 0 and e_quelconque < 1e-11 and e_scipy < 1e-12 and e_fermees < 1e-15 and e_moments < 1e-14
 assert e_colonnes == 0 and e_moyenne < 1e-13 and np.all(np.diff(Q, axis=0) >= 0)
+
+# 2. Interface commune des modèles -------------------------------------------------------------------------------
+titre("2. Interface commune des modèles : complet, POD, PINN (20 matériaux par cas)")
+try:
+    ModeleParametrique()
+    abstraite = False
+except TypeError:
+    abstraite = True
+modeles = {}
+for nom, cas in CAS.items():
+    nus = tirer([cas.loi] * M, 20, 5)
+    modeles[nom] = {m: charger_modele(m, nom) for m in ("complet", "pod", "pinn")}
+    complet, pod = modeles[nom]["complet"], modeles[nom]["pod"]
+    U_j, ue_j = ChaleurJAX(cas.probleme(), t).trajectoires(nus)
+    U_c, ue_c = complet.resoudre(nus, t)
+    e_complet = max(np.abs(U_c - U_j).max(), np.abs(ue_c - ue_j).max(), np.abs(complet.equilibres(nus) - ue_j).max())
+    Z, Zs = pod.trajectoires_latentes(nus, t), pod.equilibres_latents(nus)
+    identique = (np.array_equal(pod.trajectoires(nus, t), pod.ubar + Z @ pod.V.T)
+                 and np.array_equal(pod.equilibres(nus), pod.ubar + Zs @ pod.V.T))
+    r = pod.rom
+    e_latent = max(max(np.abs(Z[i] - r.trajectoire(r.materiau.encoder(nu), t)).max(),
+                       np.abs(Zs[i] - r.equilibre(r.materiau.encoder(nu))).max()) for i, nu in enumerate(nus))
+    print(f"  {nom:12s} : complet / ChaleurJAX {e_complet:.0e} ; POD latente / GalerkinLineaire {e_latent:.0e} ; "
+          f"décodage identique : {identique}")
+    assert e_complet < 1e-14 and identique and e_latent < 1e-12
+    assert all(isinstance(m, ModeleParametrique) for m in modeles[nom].values())
+assert abstraite
 
 print(f"\nVérification de la propagation de Liouville réduite : OK ({time.perf_counter() - debut:.0f} s)")

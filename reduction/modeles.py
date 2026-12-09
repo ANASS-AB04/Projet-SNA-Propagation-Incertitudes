@@ -1,8 +1,11 @@
 """Choix du modèle réduit : POD (Galerkin linéaire, reduction/lineaire.py) ou PINN (reduction/pinn.py).
 
-    modele = charger_modele("pod", "conductivite")      # ou "pinn"
+    modele = charger_modele("pod", "conductivite")      # ou "pinn", ou "complet" (modèle complet, même interface)
     U = modele.trajectoires(nus, t)                      # (n, len(t), N), aux noeuds de production
     U_eq = modele.equilibres(nus)                        # (n, N)
+
+Tous dérivent de ModeleParametrique (nu -> u(t; nu), u*(nu)) : la propagation (main_comparaison.py,
+reduction/liouville.py) ne dépend que de cette interface.
 
 POD : construite comme dans main_reduction.py (400 premiers matériaux de main.py, d_u = d_nu = 2 par défaut), puis
 évaluée en lot par la décomposition hors ligne / en ligne (Benner et al., 2015) : A(nu) et b(nu) sont affines en nu,
@@ -11,6 +14,7 @@ trajectoire latente est exacte (diagonalisation d x d en lot). Vérifiée contre
 PINN : réseaux de main_pinn.py (resultats/pinn_{cas}_transitoire.pkl et _stationnaire.pkl), importés à la demande :
 la POD ne dépend pas de JAX.
 """
+from abc import ABC, abstractmethod
 from pathlib import Path
 
 import numpy as np
@@ -21,7 +25,23 @@ from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
 RESULTATS = Path(__file__).resolve().parents[1] / "resultats"
 
 
-class ModelePOD:
+class ModeleParametrique(ABC):
+    """Modèle paramétrique nu -> u(t; nu) et u*(nu), évalué en lot aux noeuds de production."""
+
+    @abstractmethod
+    def trajectoires(self, nus, t):
+        """Champs u(t_j; nu_i) : tableau (n, len(t), N)."""
+
+    @abstractmethod
+    def equilibres(self, nus):
+        """Équilibres u*(nu_i) : tableau (n, N)."""
+
+    def resoudre(self, nus, t):
+        """Trajectoires et équilibres ensemble (un modèle peut les calculer en une passe)."""
+        return self.trajectoires(nus, t), self.equilibres(nus)
+
+
+class ModelePOD(ModeleParametrique):
     """Galerkin linéaire POD + sous-espace actif, évalué en lot par sa décomposition affine."""
 
     def __init__(self, nom, d_u=2, d_nu=2, n_app=400, dossier=RESULTATS):
@@ -51,17 +71,24 @@ class ModelePOD:
         nt = self.rom.materiau.decoder(self.rom.materiau.encoder(np.atleast_2d(nus)))
         return self.A0 + np.einsum("nm,mij->nij", nt, self.Am), self.c0 + nt @ self.cm
 
-    def trajectoires(self, nus, t):
+    def trajectoires_latentes(self, nus, t):
+        """z(t) exactes, (n, len(t), d_u) : z(t) = z* + Q exp(lam t) Q^T (z0 - z*), Ahat = Q diag(lam) Q^T."""
         A, c = self.operateurs(nus)
         lam, Q = np.linalg.eigh(A)
         zs = np.linalg.solve(A, -c[..., None])[..., 0]
         w = np.einsum("nji,nj->ni", Q, self.z0 - zs)                         # Q^T (z0 - z*)
-        Z = zs[:, None, :] + np.einsum("nij,ntj->nti", Q, np.exp(lam[:, None, :] * np.asarray(t)[None, :, None]) * w[:, None, :])
-        return self.ubar + Z @ self.V.T
+        return zs[:, None, :] + np.einsum("nij,ntj->nti", Q, np.exp(lam[:, None, :] * np.asarray(t)[None, :, None]) * w[:, None, :])
+
+    def trajectoires(self, nus, t):
+        return self.ubar + self.trajectoires_latentes(nus, t) @ self.V.T
+
+    def equilibres_latents(self, nus):
+        """z*(nu~), (n, d_u) : Ahat z* + chat = 0."""
+        A, c = self.operateurs(nus)
+        return np.linalg.solve(A, -c[..., None])[..., 0]
 
     def equilibres(self, nus):
-        A, c = self.operateurs(nus)
-        return self.ubar + np.linalg.solve(A, -c[..., None])[..., 0] @ self.V.T
+        return self.ubar + self.equilibres_latents(nus) @ self.V.T
 
     def verifier(self, nus, t):
         """Décomposition affine en lot = GalerkinLineaire (assemblage complet, matériau par matériau)."""
@@ -73,7 +100,7 @@ class ModelePOD:
         self.ecart_galerkin = e
 
 
-class ModelePINN:
+class ModelePINN(ModeleParametrique):
     """Les deux PINN d'un cas (transitoire et stationnaire), évalués aux noeuds de production."""
 
     def __init__(self, nom, dossier=RESULTATS):
@@ -96,10 +123,40 @@ class ModelePINN:
         return self.st.evaluer(self.p_st, nus, self.x)
 
 
+class ModeleComplet(ModeleParametrique):
+    """Modèle complet (différences finies, N noeuds, exact en temps : chaleur/solveurs_jax.py) sous la même interface.
+
+    Sert de plancher aux propagations (erreur de quadrature seule). JAX importé à la demande.
+    """
+
+    def __init__(self, nom, paquet=256):
+        self.nom, self.pb, self.paquet = nom, CAS[nom].probleme(), paquet
+        self._solveurs = {}                                             # un ChaleurJAX par grille en temps
+
+    def __str__(self):
+        return f"complet (N = {len(self.pb.x)}, exact en temps)"
+
+    def resoudre(self, nus, t):
+        from chaleur.solveurs_jax import ChaleurJAX                     # JAX seulement si on s'en sert
+        t = np.asarray(t, dtype=float)
+        cle = (len(t), float(t[0]), float(t[-1]))                       # grille uniforme : (taille, début, fin)
+        if cle not in self._solveurs:
+            self._solveurs[cle] = ChaleurJAX(self.pb, t)
+        return self._solveurs[cle].trajectoires(np.atleast_2d(nus), paquet=self.paquet)
+
+    def trajectoires(self, nus, t):
+        return self.resoudre(nus, t)[0]
+
+    def equilibres(self, nus):
+        return self.resoudre(nus, [0.0, 1.0])[1]
+
+
 def charger_modele(methode, nom, **options):
-    """Modèle réduit `methode` ("pod" ou "pinn") du cas `nom` ("conductivite" ou "source")."""
+    """Modèle `methode` ("pod", "pinn" ou "complet") du cas `nom` ("conductivite" ou "source")."""
     if methode == "pod":
         return ModelePOD(nom, **options)
     if methode == "pinn":
         return ModelePINN(nom, **options)
-    raise ValueError(f"méthode inconnue : {methode} (pod ou pinn)")
+    if methode == "complet":
+        return ModeleComplet(nom, **options)
+    raise ValueError(f"méthode inconnue : {methode} (pod, pinn ou complet)")
