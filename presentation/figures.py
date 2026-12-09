@@ -14,7 +14,7 @@ from scipy import stats
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))                                    # rend les paquets importables
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from chaleur.solveurs import transitoire
 from chaleur.monte_carlo import tirer, monte_carlo, statistiques
 from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
@@ -152,9 +152,9 @@ def fig_statistiques():
     for ligne, nom in zip(ax, NOMS):
         mc, r = charger(nom)
         t = mc["t"]
-        T_mc = mc["u"].mean(axis=2)
-        T_rom = (r["ubar"] + r["z"] @ r["V"].T).mean(axis=2)
-        T_eq_mc, T_eq_rom = r["T_eq_mc"], (r["ubar"] + r["z_eq"] @ r["V"].T).mean(axis=1)
+        T_mc = temperature_moyenne(mc["u"])
+        T_rom = temperature_moyenne(r["ubar"] + r["z"] @ r["V"].T)
+        T_eq_mc, T_eq_rom = r["T_eq_mc"], temperature_moyenne(r["ubar"] + r["z_eq"] @ r["V"].T)
         for T, lab, style in ((T_mc, "Monte Carlo", "-"), (T_rom, "réduit", "--")):
             moy, ect, _ = statistiques(T)
             l, = ligne[0].plot(t, moy, style, label=f"$E[T]$, {lab}")
@@ -181,9 +181,9 @@ def fig_lois():
     for ligne, nom in zip(ax, NOMS):
         mc, r = charger(nom)
         t = mc["t"]
-        T_mc, T_rom = mc["u"].mean(axis=2), (r["ubar"] + r["z"] @ r["V"].T).mean(axis=2)
+        T_mc, T_rom = temperature_moyenne(mc["u"]), temperature_moyenne(r["ubar"] + r["z"] @ r["V"].T)
         paires = [(f"$T(t = {ti:g})$", T_mc[:, j], T_rom[:, j]) for ti in instants for j in [np.abs(t - ti).argmin()]]
-        paires.append(("$T^*$ (équilibre)", r["T_eq_mc"], (r["ubar"] + r["z_eq"] @ r["V"].T).mean(axis=1)))
+        paires.append(("$T^*$ (équilibre)", r["T_eq_mc"], temperature_moyenne(r["ubar"] + r["z_eq"] @ r["V"].T)))
         for a, (titre, A, B) in zip(ligne, paires):
             bins = np.histogram_bin_edges(np.concatenate([A, B]), 25)
             a.hist(A, bins, density=True, alpha=0.5, label="Monte Carlo (500 résolutions complètes)")

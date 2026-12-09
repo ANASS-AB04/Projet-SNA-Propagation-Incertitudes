@@ -1,7 +1,7 @@
 """Vérification du Monte Carlo sur les cas de production (conductivité OU source aléatoire), contre des références exactes.
 
 valid_monte_carlo.py teste l'estimateur sur des cas jouets à une ou deux variables. Ici, on prend les vraies lois
-(M = 3 zones, N = 50) et l'observable de production T = moyenne des noeuds :
+(M = 3 zones, N = 50) et l'observable de production T = h sum_i u_i (trapèzes, chaleur.cas.temperature_moyenne) :
     1. références indépendantes du Monte Carlo : exacte par affinité (source), Gauss-Hermite tensorisée (conductivité) ;
     2. convergence de l'estimateur de E[T*] sur R répétitions indépendantes : RMSE en 1/sqrt(n), couverture de l'IC à
        95 %, distance de Kolmogorov-Smirnov de la loi empirique (borne DKW) ;
@@ -19,7 +19,7 @@ from scipy import stats
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))                                    # rend les paquets importables
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from chaleur.solveurs import transitoire, stationnaire
 from chaleur.monte_carlo import tirer, monte_carlo, statistiques
 from validation.references import affine, gauss_hermite, sigma_log
@@ -37,8 +37,8 @@ R_EXACT = 10_000                                                   # source : co
 
 
 def T_etoile(pb):
-    """Observable de production à l'équilibre : moyenne des noeuds de u*(nu)."""
-    return lambda nu: stationnaire(pb, nu).mean()
+    """Observable de production à l'équilibre : T* = h sum_i u*_i (trapèzes)."""
+    return lambda nu: temperature_moyenne(stationnaire(pb, nu))
 
 
 def distance_ks(echantillon, ref_triee):
@@ -63,7 +63,7 @@ def calculer_references(nom, pb):
         mc = np.load(RESULTATS / f"monte_carlo_{nom}.npz")
         U_aff = U0 + np.tensordot(mc["nu"], G, axes=1)
         d["err_affine"] = np.max(np.abs(U_aff - mc["u"]))          # main.py (rtol 1e-6) contre la formule affine
-        gT, T0 = G.mean(axis=-1), U0.mean(axis=-1)
+        gT, T0 = temperature_moyenne(G), temperature_moyenne(U0)
         d["E_t"], d["s_t"] = T0 + cas.loi.mean() * gT.sum(axis=0), cas.loi.std() * np.sqrt((gT**2).sum(axis=0))
         d["Y0"], d["g"] = Y0, g                                    # T*(s) = Y0 + s . g, pour la loi exacte
     else:
@@ -71,7 +71,7 @@ def calculer_references(nom, pb):
         gh = np.array([gauss_hermite(T_etoile(pb), q, sig) for q in Q_GH])
         d["gh_q"], d["gh_E"], d["gh_s"] = Q_GH, gh[:, 0], gh[:, 1]
         E, s = gh[-1]
-        T_traj = lambda nu: precis(nu).mean(axis=-1)
+        T_traj = lambda nu: temperature_moyenne(precis(nu))
         E5, s5 = gauss_hermite(T_traj, 5, sig)
         d["E_t"], d["s_t"] = gauss_hermite(T_traj, 6, sig)
         d["err_gh_t"] = max(np.max(np.abs(d["E_t"] - E5)), np.max(np.abs(d["s_t"] - s5)))
@@ -111,7 +111,7 @@ def calculer_production(nom, pb, ref):
     """Run de main.py : moyenne cumulée de T*, écart normalisé z(t) à la référence, diagnostic des tirages nu."""
     cas = CAS[nom]
     mc = np.load(RESULTATS / f"monte_carlo_{nom}.npz")
-    nus, t, T = mc["nu"], mc["t"], mc["u"].mean(axis=2)
+    nus, t, T = mc["nu"], mc["t"], temperature_moyenne(mc["u"])
     n = len(nus)
     T_eq = monte_carlo(T_etoile(pb), nus)
     k = np.arange(1, n + 1)

@@ -3,7 +3,8 @@
 Les scripts valid_*.py vérifient le code sur des solutions exactes simples. Ici, on mesure l'erreur numérique sur les
 vrais cas (M = 3 zones, N = 50, matériaux tirés par main.py) et sur l'observable T :
     1. espace : ordre observé selon la position des interfaces, estimateur GCI à N = 50 (Roache, 1998) ;
-    2. observable : T = moyenne des noeuds (production) contre T = h sum u_i (trapèze, approche int_0^1 u dx) ;
+    2. observable : T = h sum u_i (trapèze, production depuis la correction du biais) contre l'ancienne définition,
+       la moyenne des noeuds, qui surestimait int_0^1 u dx de (N + 1) / N (+2 % pour N = 50) ;
     3. temps : erreur du BDF selon la tolérance rtol (production : 1e-6) ;
     4. cohérence transitoire / équilibre : |u(t) - u*| décroît en exp(lambda_1 t), lambda_1 = max spectre de A(nu).
 
@@ -39,7 +40,7 @@ def trapeze(pb, u):
 
 
 def moyenne_noeuds(u):
-    """Observable de production (main.py) : moyenne des N noeuds intérieurs = (N + 1) / N x trapèze."""
+    """Ancienne observable de production, corrigée depuis : moyenne des N noeuds intérieurs = (N + 1) / N x trapèze."""
     return np.mean(u, axis=-1)
 
 
@@ -194,7 +195,7 @@ def tracer_espace(ax, d, nom):
     c = COULEURS[nom]
     styles = {"trap_al": ("o-", c, "trapèze, interfaces sur des nœuds"),
               "trap_nal": ("s-", "0.55", "trapèze, interfaces entre deux nœuds"),
-              "noeuds_al": ("^--", c, "moyenne des nœuds (observable de production)"),
+              "noeuds_al": ("^--", c, "moyenne des nœuds (ancienne observable, corrigée)"),
               "moy_al": ("D-", "C2", "source moyennée, interfaces sur des nœuds"),
               "moy_nal": ("v--", "C2", "source moyennée, entre deux nœuds")}
     if nom == "source":
@@ -256,7 +257,7 @@ if __name__ == "__main__":
                                                       if f"ordre_{k}" in d))
         print(f"  N = {N} : erreur vraie (trapèze) = {float(d['err50']):.1e} ; Richardson sur N + 1 = 51, 102, 204 : "
               f"ordre {float(d['gci_p']):.2f}, erreur estimée {float(d['gci_e']):.1e}, GCI = {float(d['gci']):.1e}")
-        print(f"  N = {N} : erreur de l'observable de production (moyenne des nœuds) = {float(d['err50_noeuds']):.1e}")
+        print(f"  N = {N} : erreur de l'ancienne observable (moyenne des nœuds, corrigée) = {float(d['err50_noeuds']):.1e}")
         print(f"  Statistiques à N = {N} : E[T*]_ref = {float(d['E_ref']):.6f}, sigma_ref = {float(d['s_ref']):.6f} | "
               f"trapèze : |dE| = {float(d['dE50']):.1e}, |dsigma| = {float(d['ds50']):.1e} | moyenne des nœuds : "
               f"|dE| = {float(d['dE50_noeuds']):.1e} (dont définition {float(d['biais_definition']):.1e}), "

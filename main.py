@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from chaleur.solveurs import transitoire, stationnaire
 from chaleur.monte_carlo import tirer, monte_carlo, statistiques
 from chaleur.affichage import tracer
@@ -37,8 +37,8 @@ for nom, cas in CAS.items():
     U_eq = monte_carlo(lambda nu: stationnaire(pb, nu), nus)   # équilibres (n_tirages, N)
     print(f"{n_tirages} tirages en {time.perf_counter() - debut:.1f} s")
 
-    # Observable T = g(u) : température moyenne
-    T, T_eq = U.mean(axis=2), U_eq.mean(axis=1)
+    # Observable T = g(u) : température moyenne int_0^1 u dx (trapèzes)
+    T, T_eq = temperature_moyenne(U), temperature_moyenne(U_eq)
     moy, ect, ic = statistiques(T[:, -1])
     moy_eq, ect_eq, ic_eq = statistiques(T_eq)
     print(f"T(t_f = {t[-1]:g}) : moyenne = {moy:.4f} ± {ic:.4f} (IC 95 %), écart-type = {ect:.4f}")

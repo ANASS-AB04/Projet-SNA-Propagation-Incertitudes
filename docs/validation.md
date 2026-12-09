@@ -36,8 +36,9 @@ On reprend la distinction d'Oberkampf et Roy (2010) :
 Tout est fait **par cas** : conductivité $k_m \sim \mathrm{LogN}(0, 0.3^2)$ avec $f = 1$, **ou** source
 $s_m \sim \mathcal U(0.5, 1.5)$ avec $k = 1$. Il y a $M = 3$ zones et $N = 50$ nœuds intérieurs.
 
-L'observable est celle de `main.py` : $T = \frac1N\sum_i u_i$, la **moyenne des nœuds**. $T^*$ désigne sa valeur à
-l'équilibre.
+L'observable est celle de `main.py` : $T = h\sum_i u_i \approx \int_0^1 u\,dx$, avec $h = 1/(N+1)$ (formule des trapèzes,
+`chaleur.cas.temperature_moyenne`). $T^*$ désigne sa valeur à l'équilibre. Jusqu'au 9 décembre 2026, $T$ était la
+moyenne des nœuds, biaisée de +2 % : le §3.2 décrit ce biais et sa correction.
 
 ## 2. Vérification du code (rappel des scripts existants)
 
@@ -84,7 +85,8 @@ $k = (0.32, 1.77, 0.99)$ et $s = (0.50, 1.41, 1.44)$. La référence est calcul�
   alors l'ordre **2.00** dans les deux familles de maillages (`source_moyennee` dans le script).
 
 **Sur les statistiques, l'erreur d'espace est bien plus petite** qu'en un tirage. Les valeurs ci-dessous concernent
-$\int u$ à $N = 50$ : la source est calculée exactement par affinité, la conductivité par Gauss–Hermite.
+l'observable $T = h\sum_i u_i$ à $N = 50$ : la source est calculée exactement par affinité, la conductivité par
+Gauss–Hermite.
 
 | | $E[T^*]$ de référence ($\int u$) | erreur sur $E[T^*]$ | erreur sur l'écart-type |
 |---|---|---|---|
@@ -94,22 +96,24 @@ $\int u$ à $N = 50$ : la source est calculée exactement par affinité, la cond
 En source, l'erreur d'un tirage est affine en $s$. Or $E[s] = (1, 1, 1)$ donne une source uniforme, sans saut : il ne
 reste que l'erreur de la formule des trapèzes, $h^2/12$.
 
-### 3.2 L'observable $T$ : un biais de 2 %
+### 3.2 L'observable $T$ : un biais de 2 %, corrigé
 
-La moyenne des nœuds vaut $\frac1N\sum_i u_i = \frac{N+1}{N}\, h\sum_i u_i$, où $h\sum_i u_i$ est la formule des
-trapèzes (exacte au bord, où $u = 0$) qui approche $\int_0^1 u\,dx$ à l'ordre 2. **L'observable de production
-surestime donc $\int u$ d'un facteur $1 + 1/N$**, soit +2 %, une erreur d'ordre 1 (courbe en tirets de la figure).
+L'ancienne observable de production, la moyenne des nœuds, vaut $\frac1N\sum_i u_i = \frac{N+1}{N}\, h\sum_i u_i$, où
+$h\sum_i u_i$ est la formule des trapèzes (exacte au bord, où $u = 0$) qui approche $\int_0^1 u\,dx$ à l'ordre 2.
+**Elle surestimait donc $\int u$ d'un facteur $1 + 1/N$**, soit +2 %, une erreur d'ordre 1 (courbe en tirets de la
+figure).
 
-| | $\int u$ (référence) | moyenne des nœuds, $N = 50$ | biais |
+| | $\int u$ (référence) | ancienne observable, $N = 50$ | biais |
 |---|---|---|---|
 | Source, $E[T^*]$ | $1/12 = 0.08333$ | 0.08497 | $1.7\cdot10^{-3}$ |
 | Conductivité, $E[T^*]$ | 0.08488 | 0.08654 | $1.7\cdot10^{-3}$ |
 
-**Décision** : on garde la définition de production. Les comparaisons réduit/Monte Carlo et Liouville/Monte Carlo
-utilisent la même définition des deux côtés : elles ne sont pas affectées. En revanche, une valeur absolue comme
-« $E[T^*] = 0.0874$ » est celle de la moyenne des nœuds, pas de $\int u$. La correction tiendrait en une ligne
-($T = h\sum_i u_i$) mais changerait tous les chiffres publiés. Dans la suite, sauf mention contraire, $T$ est
-l'observable de production.
+**Correction appliquée** : l'observable de production est maintenant $T = h\sum_i u_i$, définie une seule fois
+(`chaleur.cas.temperature_moyenne`) et utilisée par `main.py`, `main_reduction.py`, les figures et les scripts de
+vérification. Toutes les valeurs absolues de $T$ ont été multipliées par $N/(N+1) = 50/51$. Les rapports ($z$,
+$W_1/\sigma$, biais/IC, $n^*$) ne changent pas, et les comparaisons appariées (réduit ou Liouville contre Monte Carlo)
+n'étaient pas affectées, puisqu'elles utilisaient la même définition des deux côtés. `main_liouville.py` calcule encore
+la moyenne des nœuds : ses résultats sont cohérents entre eux, mais 2 % au-dessus des autres en valeur absolue.
 
 ### 3.3 Temps
 
@@ -145,13 +149,13 @@ Script : `verif_monte_carlo.py`.
 - **Conductivité : quadrature de Gauss–Hermite tensorisée** en $\log k$ (Xiu, 2010). $u^*$ est une fonction rationnelle
   de $k$, sans pôle pour $k > 0$, donc analytique en $\log k$ : la convergence est **spectrale**. On utilise $q^3$
   résolutions.
-  - $E[T^*]$ : l'écart à $q = 12$ vaut $8\cdot10^{-7}$ à $q = 3$, $10^{-11}$ à $q = 6$ et $2\cdot10^{-16}$ à $q = 10$.
+  - $E[T^*]$ : l'écart à $q = 12$ vaut $7\cdot10^{-7}$ à $q = 3$, $10^{-11}$ à $q = 6$ et $6\cdot10^{-16}$ à $q = 10$.
   - $E[T(t)]$ : on prend $q = 6$ ; l'écart entre $q = 5$ et $q = 6$ vaut $3.5\cdot10^{-7}$.
 
 | | $E[T^*]$ | écart-type de $T^*$ |
 |---|---|---|
-| Conductivité (Gauss–Hermite, $q = 12$) | 0.08654357 | 0.01776474 |
-| Source (exacte) | 0.08496732 | 0.01485152 |
+| Conductivité (Gauss–Hermite, $q = 12$) | 0.08484663 | 0.01741641 |
+| Source (exacte) | 0.08330129 | 0.01456031 |
 
 <p align="center"><img src="../presentation/figures/v_references.png" width="85%"></p>
 
@@ -184,8 +188,8 @@ On fait $R = 200$ répétitions indépendantes de 1000 tirages chacune, sur $T^*
 
 | | $E[T^*]$ Monte Carlo | référence | écart | $z = $ écart $/ (\hat\sigma/\sqrt n)$ |
 |---|---|---|---|---|
-| Conductivité | 0.08742 ± 0.00158 | 0.08654 | $+8.7\cdot10^{-4}$ | +1.08 |
-| Source | 0.08681 ± 0.00135 | 0.08497 | $+1.8\cdot10^{-3}$ | **+2.68** |
+| Conductivité | 0.08570 ± 0.00155 | 0.08485 | $+8.5\cdot10^{-4}$ | +1.08 |
+| Source | 0.08511 ± 0.00132 | 0.08330 | $+1.8\cdot10^{-3}$ | **+2.68** |
 
 - **Conductivité** : l'écart est compatible avec l'IC, et $|z(t)| \le 1.09$ à tous les instants.
 - **Source : la référence exacte sort de l'IC à 95 %**, avec $z = 2.68$ à tous les instants (ce sont les mêmes
@@ -198,8 +202,8 @@ On fait $R = 200$ répétitions indépendantes de 1000 tirages chacune, sur $T^*
   - Un écart de 2.68σ arrive une fois sur 135 environ. Le §4.2 montre que l'IC est bien calibré : ce n'est pas un bug.
 - **On ne change pas la graine.** Choisir une graine après avoir vu le résultat biaiserait l'étude. Les comparaisons
   appariées (réduit et Liouville contre Monte Carlo, sur les mêmes tirages) ne sont pas affectées. En revanche, la
-  phrase « $E[T^*] = 0.0868 \pm 0.0014$ » de la note sur la réduction est un IC qui, cette fois, ne contient pas la
-  vraie valeur 0.0850.
+  phrase « $E[T^*] = 0.0851 \pm 0.0013$ » de la note sur la réduction est un IC qui, cette fois, ne contient pas la
+  vraie valeur 0.0833.
 - **Écart-type** : $\hat\sigma(t)/\sigma_{\text{ref}}(t)$ vaut environ 1.015 (conductivité) et 1.037 (source), dans la
   zone à 95 % ($\pm 0.062$).
 
@@ -226,12 +230,12 @@ l'équilibre ne demande qu'un système $d_u \times d_u$, résolu en lot.
 
   | | Coût |
   |---|---|
-  | Complet (`stationnaire`) | 0.20 ms |
-  | Réduit tel qu'il est codé, avec assemblage de $A$ en dimension $N$ | 0.17 ms |
-  | Réduit avec décomposition affine | **0.25 µs** |
+  | Complet (`stationnaire`) | 0.19 à 0.20 ms |
+  | Réduit tel qu'il est codé, avec assemblage de $A$ en dimension $N$ | 0.17 à 0.22 ms |
+  | Réduit avec décomposition affine | **0.27 µs** |
 
-  Sans la décomposition, le réduit à l'équilibre ne fait gagner presque rien (le gain d'environ 75 fois annoncé dans
-  la note sur la réduction concerne le transitoire). Avec elle, le gain est d'environ 800 fois, ce qui rend possible un
+  Sans la décomposition, le réduit à l'équilibre ne fait gagner presque rien (le gain de 70 à 90 fois annoncé dans
+  la note sur la réduction concerne le transitoire). Avec elle, le gain est d'environ 700 fois, ce qui rend possible un
   Monte Carlo du réduit à $10^5$ tirages.
 
 ### 5.2 Biais du réduit contre erreur du Monte Carlo
@@ -243,16 +247,16 @@ Gauss–Hermite) qu'au modèle complet.
 
 | | $E[T^*]$ réduit | biais | écart-type réduit / complet | $n^*$ |
 |---|---|---|---|---|
-| Conductivité, $d_u = d_\nu = 2$ | 0.086194 | $-3.5\cdot10^{-4}$ (−0.40 %) | 0.01716 / 0.01776 | $\approx 10^4$ |
-| Conductivité, $d_u = d_\nu = 3$ | 0.086570 | $+2.7\cdot10^{-5}$ (+0.03 %) | 0.01756 / 0.01776 | $\approx 2\cdot10^6$ |
-| Source, $d_u = d_\nu = 2$ | 0.084966 | $-1.6\cdot10^{-6}$ | 0.01480 / 0.01485 | $\approx 3\cdot10^8$ |
-| Source, $d_u = d_\nu = 3$ | 0.084975 | $+7.9\cdot10^{-6}$ | 0.01482 / 0.01485 | $\approx 10^7$ |
+| Conductivité, $d_u = d_\nu = 2$ | 0.084504 | $-3.4\cdot10^{-4}$ (−0.40 %) | 0.01682 / 0.01742 | $\approx 10^4$ |
+| Conductivité, $d_u = d_\nu = 3$ | 0.084873 | $+2.6\cdot10^{-5}$ (+0.03 %) | 0.01722 / 0.01742 | $\approx 2\cdot10^6$ |
+| Source, $d_u = d_\nu = 2$ | 0.083300 | $-1.6\cdot10^{-6}$ | 0.01451 / 0.01456 | $\approx 3\cdot10^8$ |
+| Source, $d_u = d_\nu = 3$ | 0.083309 | $+7.8\cdot10^{-6}$ | 0.01453 / 0.01456 | $\approx 10^7$ |
 
 *$n^* = (1.96\,\sigma/|\text{biais}|)^2$ : nombre de tirages au-delà duquel l'IC à 95 % du Monte Carlo complet devient
 plus petit que le biais du réduit.*
 
 - **La RMSE mesurée du Monte Carlo réduit** ($R = 100$ répétitions, $n \le 10^5$) suit
-  $\sqrt{\text{biais}^2 + \sigma^2/n}$. À $n = 10^5$, elle vaut $3.56\cdot10^{-4}$ contre $3.54\cdot10^{-4}$ attendu en
+  $\sqrt{\text{biais}^2 + \sigma^2/n}$. À $n = 10^5$, elle vaut $3.49\cdot10^{-4}$ contre $3.47\cdot10^{-4}$ attendu en
   conductivité 2/2. Le réduit plafonne à son biais : c'est le comportement prévu pour un modèle basse fidélité
   (Peherstorfer et al., 2018).
 - **Lecture.**
@@ -274,7 +278,7 @@ On teste sur les 100 derniers matériaux, jamais vus, en faisant varier le nombr
 | Conductivité 2/2 : erreur moyenne / max | 2.6 % / 20 % | 2.3 % / 24 % | 2.3 % / 22 % | 2.2 % / 22 % |
 | Conductivité 3/3 : erreur moyenne | 0.75 % | 0.63 % | 0.65 % | 0.61 % |
 | Conductivité : angle entre $W$ et $W_{400}$ ($d_\nu = 2$) | 3.3° | 0.3° | 0.1° | 0 |
-| Conductivité 2/2 : biais sur $E[T^*]$ | $-6.4\cdot10^{-4}$ | $-3.2\cdot10^{-4}$ | $-4.0\cdot10^{-4}$ | $-3.5\cdot10^{-4}$ |
+| Conductivité 2/2 : biais sur $E[T^*]$ | $-6.2\cdot10^{-4}$ | $-3.2\cdot10^{-4}$ | $-3.9\cdot10^{-4}$ | $-3.4\cdot10^{-4}$ |
 | Source 2/2 : erreur moyenne / max | 1.2 % / 4.6 % | 1.2 % / 4.6 % | 1.2 % / 4.5 % | 1.2 % / 4.5 % |
 
 - **400 matériaux, c'est bien plus que nécessaire** : l'erreur est stabilisée dès 25 matériaux, et 5 suffisent presque.
@@ -297,28 +301,31 @@ On teste sur les 100 derniers matériaux, jamais vus, en faisant varier le nombr
 
 | Erreur absolue sur $E[T^*]$ | Conductivité | Source |
 |---|---|---|
-| Monte Carlo, $n = 500$ : demi-largeur de l'IC à 95 % | $1.6\cdot10^{-3}$ | $1.4\cdot10^{-3}$ |
-| Monte Carlo, $n = 500$ : écart réalisé (graine 2026) | $8.7\cdot10^{-4}$ | $1.8\cdot10^{-3}$ |
-| Définition de $T$ (moyenne des nœuds / $\int u$) | $1.7\cdot10^{-3}$ | $1.7\cdot10^{-3}$ |
-| Réduit $d_u = d_\nu = 2$ : biais | $3.5\cdot10^{-4}$ | $1.6\cdot10^{-6}$ |
-| Réduit $d_u = d_\nu = 3$ : biais | $2.7\cdot10^{-5}$ | $7.9\cdot10^{-6}$ |
-| Espace, $N = 50$ (sur $\int u$) | $3.4\cdot10^{-5}$ | $3.2\cdot10^{-5}$ |
+| Monte Carlo, $n = 500$ : demi-largeur de l'IC à 95 % | $1.6\cdot10^{-3}$ | $1.3\cdot10^{-3}$ |
+| Monte Carlo, $n = 500$ : écart réalisé (graine 2026) | $8.5\cdot10^{-4}$ | $1.8\cdot10^{-3}$ |
+| Réduit $d_u = d_\nu = 2$ : biais | $3.4\cdot10^{-4}$ | $1.6\cdot10^{-6}$ |
+| Réduit $d_u = d_\nu = 3$ : biais | $2.6\cdot10^{-5}$ | $7.8\cdot10^{-6}$ |
+| Espace, $N = 50$ | $3.4\cdot10^{-5}$ | $3.2\cdot10^{-5}$ |
 | Temps, BDF rtol $10^{-6}$ (sur $T(t)$, max en $t$) | $2.8\cdot10^{-7}$ | $4.6\cdot10^{-7}$ |
-| Référence (Gauss–Hermite $q = 10$ / exacte) | $2\cdot10^{-16}$ | exacte |
+| Référence (Gauss–Hermite $q = 10$ / exacte) | $6\cdot10^{-16}$ | exacte |
+
+L'ancienne définition de $T$ (moyenne des nœuds) ajoutait $1.7\cdot10^{-3}$ dans les deux cas : elle ne figure plus
+dans le bilan depuis sa correction (§3.2).
 
 **Conclusions.**
 1. **Les erreurs numériques sont maîtrisées.** L'erreur d'espace ($N = 50$) est environ 45 fois sous l'erreur
    statistique, celle de temps (rtol $10^{-6}$) plus de 3000 fois : ni le maillage ni la tolérance ne sont à revoir
    pour la précision actuelle.
-2. **Deux erreurs dominent, au même niveau ($\approx 1.5\cdot10^{-3}$)** : l'erreur statistique du Monte Carlo à
-   500 tirages, et le biais de la définition de $T$.
+2. **Une erreur domine ($\approx 1.5\cdot10^{-3}$)** : l'erreur statistique du Monte Carlo à 500 tirages. Le biais de
+   l'ancienne définition de $T$, au même niveau, est corrigé.
 3. **Le réduit 2/2 est valide pour la propagation d'incertitude à cette précision** : biais 4.6 fois plus petit que
    l'IC en conductivité, négligeable en source. Il cesse de l'être vers $10^4$ tirages en conductivité.
 4. **Le run de production source sort de son IC (2.7σ)** à cause d'un tirage malchanceux de $s_2$. C'est rare mais
    normal, et c'est documenté plutôt que corrigé.
 
+**Appliqué** : $T = h\sum_i u_i$, qui supprime le biais de 2 % (§3.2).
+
 **Recommandations (non appliquées).**
-- Définir $T = h\sum_i u_i$ pour supprimer le biais de 2 %.
 - Moyenner la source sur la maille pour retrouver l'ordre 2 en source.
 - Garder $N + 1$ multiple de 3 si $N$ change.
 - Pour viser mieux que $10^{-4}$ sur $E[T^*]$ : un Monte Carlo du réduit 3/3, ou multifidélité.

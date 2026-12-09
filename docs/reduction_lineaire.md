@@ -306,16 +306,16 @@ Ce plan montre déjà la structure de la future Liouville :
 
 | ($d_u = d_\nu = 2$, 500 matériaux) | $E[T^*]$ Monte Carlo | $E[T^*]$ réduit | Écart / demi-largeur de l'IC 95 % | Écart-type MC / réduit |
 |---|---|---|---|---|
-| Conductivité | 0.0874 ± 0.0016 | 0.0870 | 0.23 | 0.0180 / 0.0174 |
-| Source | 0.0868 ± 0.0014 | 0.0868 | 0.03 | 0.0154 / 0.0153 |
+| Conductivité | 0.0857 ± 0.0016 | 0.0853 | 0.23 | 0.0177 / 0.0171 |
+| Source | 0.0851 ± 0.0013 | 0.0851 | 0.03 | 0.0151 / 0.0150 |
 
 - **Accord avec le Monte Carlo.** Pour $t > 0$, le plus grand écart sur $E[T(t)]$ vaut $1.3\cdot10^{-3}$ en
-  conductivité ($t = 0.12$), face à un IC de $4.6\cdot10^{-3}$, et $2.5\cdot10^{-4}$ en source ($t = 0.04$), face à
-  $4.5\cdot10^{-4}$. Les écarts restent donc dans l'intervalle de confiance du Monte Carlo.
+  conductivité ($t = 0.12$), face à un IC de $4.5\cdot10^{-3}$, et $2.5\cdot10^{-4}$ en source ($t = 0.04$), face à
+  $4.4\cdot10^{-4}$. Les écarts restent donc dans l'intervalle de confiance du Monte Carlo.
 - **À $t = 0$, une petite erreur fixe.** L'état initial décodé diffère de $u_0$ de 0.5 % (conductivité) et 0.3 %
   (source), puisque $u_0$ n'appartient pas exactement à la base à 2 modes.
-- **Coût en ligne** : environ 15 ms par matériau pour le modèle complet (BDF), contre 0.2 ms pour le modèle réduit,
-  soit environ 75 fois moins.
+- **Coût en ligne** : 16 à 18 ms par matériau pour le modèle complet (BDF), contre 0.2 ms pour le modèle réduit,
+  soit 70 à 90 fois moins.
 
 **Lois de $T$ au cours du temps.**
 
@@ -332,8 +332,8 @@ du modèle réduit. La mesure est la distance de Wasserstein-1 rapportée à l'�
 
 - Sur les 100 matériaux de test seuls, l'accord est le même : $W_1/\sigma$ vaut 0.03 en conductivité et entre 0.02 et
   0.05 en source.
-- Les quantiles 5 % / 50 % / 95 % de $T^*$ concordent : 0.061 / 0.086 / 0.121 pour le Monte Carlo contre 0.061 /
-  0.086 / 0.119 pour le réduit en conductivité, et 0.061 / 0.088 / 0.110 dans les deux cas en source.
+- Les quantiles 5 % / 50 % / 95 % de $T^*$ concordent : 0.060 / 0.085 / 0.119 pour le Monte Carlo contre 0.060 /
+  0.084 / 0.117 pour le réduit en conductivité, et 0.060 / 0.086 / 0.108 dans les deux cas en source.
 - La seule différence visible est une queue haute légèrement sous-estimée en conductivité. Elle vient des matériaux
   très contrastés du §7.1.
 

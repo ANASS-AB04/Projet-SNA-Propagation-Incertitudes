@@ -1,7 +1,7 @@
 """Vérification du modèle réduit linéaire dans la boucle de propagation d'incertitude (conductivité OU source aléatoire).
 
 valid_reduction_lineaire.py vérifie les propriétés exactes de la POD, du sous-espace actif et de Galerkin. Ici, on
-mesure ce que le réduit change aux statistiques de l'observable de production T = moyenne des noeuds :
+mesure ce que le réduit change aux statistiques de l'observable de production T = h sum_i u_i (trapèzes) :
     1. décomposition hors ligne / en ligne : Ahat(nu~) et chat(nu~) sont affines en nu~ = D_nu(eta), ce qui rend le
        Monte Carlo du réduit quasi gratuit (Benner et al., 2015) ;
     2. Monte Carlo réduit contre Monte Carlo complet : l'erreur du réduit plafonne à son biais, calculé exactement
@@ -22,7 +22,7 @@ from scipy.linalg import subspace_angles
 
 RACINE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(RACINE))                                    # rend les paquets importables
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from chaleur.solveurs import transitoire, stationnaire
 from chaleur.monte_carlo import tirer
 from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
@@ -57,7 +57,7 @@ class ReduitAffine:
             Am.append(V.T @ ((A - A0) @ V))
             cm.append(V.T @ ((A - A0) @ ub + b - b0))
         self.Am, self.cm, self.rom = np.array(Am), np.array(cm), rom
-        self.T0, self.dT = ub.mean(), V.mean(axis=0)               # T = moyenne des noeuds de D_u(z) = T0 + z . dT
+        self.T0, self.dT = temperature_moyenne(ub), temperature_moyenne(V.T)   # T(D_u(z)) = T0 + z . dT (T linéaire)
 
     def operateurs(self, nus):
         nt = self.rom.materiau.decoder(self.rom.materiau.encoder(np.atleast_2d(nus)))
@@ -87,7 +87,7 @@ def erreur_relative(u, v):
 def calculer_uq(nom, pb, pod, sa, graine):
     """Biais exact du réduit sur E[T*], Monte Carlo du réduit sur R répétitions, coûts par tirage."""
     cas = CAS[nom]
-    E_fom, s_fom = reference(nom, lambda nu: stationnaire(pb, nu).mean())
+    E_fom, s_fom = reference(nom, lambda nu: temperature_moyenne(stationnaire(pb, nu)))
     d = {"E_fom": E_fom, "s_fom": s_fom, "NS": NS}
     nus_ctrl = tirer([cas.loi] * M, 20, graine)
     for du, dn in STYLE_ROM:
@@ -100,7 +100,7 @@ def calculer_uq(nom, pb, pod, sa, graine):
             Ah, ch = rom.operateur(rom.materiau.encoder(nu))
             ecart = max(ecart, np.max(np.abs(A[i] - Ah)) / np.max(np.abs(Ah)), np.max(np.abs(c[i] - ch)) / np.max(np.abs(ch)))
         T_rom_ctrl = aff.T_equilibre(nus_ctrl)
-        T_rom_ref = np.array([rom.pod.decoder(rom.equilibre(rom.materiau.encoder(nu))).mean() for nu in nus_ctrl])
+        T_rom_ref = np.array([temperature_moyenne(rom.pod.decoder(rom.equilibre(rom.materiau.encoder(nu)))) for nu in nus_ctrl])
         E_rom, s_rom = reference(nom, lambda nu: aff.T_equilibre(nu)[0])
         # Monte Carlo du réduit : erreur de l'estimateur de E[T*] par rapport à la vraie espérance (modèle complet)
         rng_graines = graine + 1 + np.arange(R)
@@ -138,7 +138,7 @@ def calculer_apprentissage(nom, pb, t, nus, U, sa_400):
     for cle in ("22", "33"):
         d[f"moy_{cle}"], d[f"max_{cle}"], d[f"biais_{cle}"] = [], [], []
     d["angle"] = []
-    E_fom = reference(nom, lambda nu: stationnaire(pb, nu).mean())[0]
+    E_fom = reference(nom, lambda nu: temperature_moyenne(stationnaire(pb, nu)))[0]
     for n in TAILLES:
         pod, sa = apprendre(nom, pb, nus, U, n)
         for du, dn in STYLE_ROM:

@@ -75,7 +75,7 @@ def fig_espace(s):
         o = {k: float(d[f"ordre_{k}"]) for k in ("trap_al", "trap_nal", "noeuds_al", "moy_al", "moy_nal") if f"ordre_{k}" in d}
         if nom == "conductivite":
             lab = [f"interfaces sur nœuds : {o['trap_al']:.2f}", f"entre deux nœuds : {o['trap_nal']:.2f}",
-                   f"moyenne des nœuds : {o['noeuds_al']:.2f}"]
+                   f"ancienne déf. (moyenne des nœuds) : {o['noeuds_al']:.2f}"]
         else:
             lab = [f"aux nœuds (production) : {o['trap_al']:.2f}", f"aux nœuds, entre deux : {o['trap_nal']:.2f}",
                    f"moyennée sur la maille : {o['moy_al']:.2f}", f"moyennée, entre deux : {o['moy_nal']:.2f}"]
@@ -187,7 +187,6 @@ def bilan(s, m, r):
         out[nom] = [
             ("Monte Carlo $n = 500$ : IC à 95 %", float(m[f"prod_{nom}_ic_eq"])),
             ("Monte Carlo $n = 500$ : écart réalisé", abs(float(m[f"prod_{nom}_moy_eq"]) - float(ref["E"]))),
-            ("définition de $T$ (moyenne / $\\int u$)", float(s[f"espace_{nom}_biais_definition"])),
             ("réduit 2/2 : biais", abs(float(r[f"uq_{nom}_biais_22"]))),
             ("réduit 3/3 : biais", abs(float(r[f"uq_{nom}_biais_33"]))),
             ("espace, $N = 50$", float(s[f"espace_{nom}_dE50"])),

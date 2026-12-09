@@ -36,7 +36,7 @@
         \item \textbf{Validation} : sans données expérimentales, références \emph{indépendantes} (exactes,
           quadrature) et réduit contre complet.
       \end{itemize}
-      {\footnotesize Deux cas séparés ($M = 3$, $N = 50$), observable $T$ = moyenne des nœuds.}
+      {\footnotesize Deux cas séparés ($M = 3$, $N = 50$), observable $T = h\sum_i u_i \approx \int_0^1 u$ (trapèzes).}
     \end{column}
     \begin{column}{0.51\textwidth}
       \footnotesize\setlength{\tabcolsep}{4pt}
@@ -65,8 +65,8 @@
     \item \textbf{Conductivité} : ordre 2 si $N + 1$ est multiple de 3 (production), 1 sinon. À $N = 50$, erreur
       $5\cdot10^{-5}$, GCI $6\cdot10^{-5}$ \cit{Roache, 1998}. \textbf{Source} : ordre 1 (source prise aux nœuds),
       2 si on la moyenne sur la maille.
-    \item \textbf{Observable} : moyenne des nœuds $= (1 + 1/N)\,h\sum u_i$, soit \alert{+2\,\%} sur $\int u$. Gardée :
-      les comparaisons appariées n'en dépendent pas.
+    \item \textbf{Observable} : l'ancienne moyenne des nœuds valait $(1 + 1/N)\,h\sum u_i$, soit \alert{+2\,\%} sur
+      $\int u$. \textbf{Corrigée} : $T = h\sum u_i$ (trapèzes), d'où $T \times 50/51$ dans tous les résultats.
   \end{itemize}
 \end{frame}
 
@@ -85,9 +85,9 @@
   \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_references}
   \begin{itemize}\footnotesize
     \item \textbf{Source} : $u(t; s)$ affine en $s$, donc $E[T] = T(E[s])$, $\operatorname{Var} T = \tfrac{1}{12}\sum_m g_m^2$
-      (4 résolutions) ; redonne les 500 trajectoires de \texttt{main.py} à $10^{-6}$. $E[T^*] = 0.084967$.
+      (4 résolutions) ; redonne les 500 trajectoires de \texttt{main.py} à $10^{-6}$. $E[T^*] = 0.083301$.
     \item \textbf{Conductivité} : Gauss--Hermite tensorisée en $\log k$, spectrale \cit{Xiu, 2010}.
-      $E[T^*] = 0.086544$.
+      $E[T^*] = 0.084847$.
   \end{itemize}
 \end{frame}
 
@@ -106,7 +106,7 @@
 \begin{frame}{Run de production (graine 2026) : la source sort de son IC}
   \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_production}
   \begin{itemize}\footnotesize
-    \item Conductivité : $0.08742 \pm 0.00158$ contre $0.08654$. Source : $0.08681 \pm 0.00135$ contre $0.08497$,
+    \item Conductivité : $0.08570 \pm 0.00155$ contre $0.08485$. Source : $0.08511 \pm 0.00132$ contre $0.08330$,
       \alert{$z = +2.7$}.
     \item Cause : $\bar s_2 = 1.0435$ (3.4$\sigma$, KS $p = 0.003$), la zone qui pèse le plus sur $T$. Une chance sur
       135, IC bien calibré : pas un bug. \textbf{On garde la graine.}
@@ -117,7 +117,7 @@
 \begin{frame}{Le réduit dans la boucle d'incertitude}
   \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_reduit_uq}
   \begin{itemize}\footnotesize
-    \item Décomposition affine hors ligne / en ligne \cit{Benner et al., 2015} : 0.25\,$\mu$s par tirage contre 0.2\,ms.
+    \item Décomposition affine hors ligne / en ligne \cit{Benner et al., 2015} : 0.27\,$\mu$s par tirage contre 0.2\,ms.
     \item Biais exact du réduit 2/2 en conductivité : $-0.4$\,\%, \alert{4.6 fois sous l'IC} à $n = 500$, dépassé vers
       $n \approx 10^4$ : au-delà, 3/3 ou multifidélité \cit{Peherstorfer et al., 2018}.
   \end{itemize}
@@ -136,9 +136,10 @@
 \begin{frame}{Bilan d'erreur sur $E[T^*]$}
   \centering\includegraphics[width=\textwidth, height=0.53\textheight, keepaspectratio]{v_bilan}
   \begin{itemize}\footnotesize
-    \item Espace et temps 45 à 3000 fois sous l'erreur statistique. Dominent, à $\approx 1.5\cdot10^{-3}$ : le Monte
-      Carlo à 500 tirages et la définition de $T$. Réduit 2/2 valide jusqu'à $n \approx 10^4$.
-    \item À faire : $T = h\sum u_i$, source moyennée sur la maille, garder $N + 1$ multiple de 3.
+    \item Espace et temps 45 à 3000 fois sous l'erreur statistique. Domine, à $\approx 1.5\cdot10^{-3}$ : le Monte
+      Carlo à 500 tirages. Réduit 2/2 valide jusqu'à $n \approx 10^4$.
+    \item Fait : $T = h\sum u_i$ (biais de +2\,\% supprimé). À faire : source moyennée sur la maille, garder
+      $N + 1$ multiple de 3.
   \end{itemize}
 \end{frame}
 

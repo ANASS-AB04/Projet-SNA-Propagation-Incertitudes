@@ -2,6 +2,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 
+from chaleur.cas import temperature_moyenne
 from chaleur.monte_carlo import statistiques
 
 
@@ -36,7 +37,7 @@ def tracer(x, t, U, T, T_eq, fichier, titre):
 def tracer_transitoire(x, t, U, fichier, titre, instants=(0.04, 0.1, 0.2, 1.0)):
     """E[u] et écart-type de u dans le plan (x, t), profils et loi de T = g(u) à quelques instants."""
     moy, ect, _ = statistiques(U)                                      # (len(t), N)
-    T = U.mean(axis=2)
+    T = temperature_moyenne(U)
     fig, ax = plt.subplots(2, 2, figsize=(12, 9))
 
     for a, Z, nom in zip(ax[0], (moy, ect), ("$E[u(x, t)]$", "écart-type de $u(x, t)$")):

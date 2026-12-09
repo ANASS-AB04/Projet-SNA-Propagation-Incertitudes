@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from chaleur.solveurs import transitoire, stationnaire
 from chaleur.monte_carlo import monte_carlo, statistiques
 from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
@@ -92,7 +92,7 @@ for nom, cas in CAS.items():
     rom = GalerkinLineaire(pb, pod.avec_dimension(d_u), sa.avec_dimension(d_nu))
     eta, Z, Z_eq = resoudre(rom, nus, t)
     U_rom, U_eq_rom = rom.pod.decoder(Z), rom.pod.decoder(Z_eq)
-    T_mc, T_rom, T_eq_mc, T_eq_rom = U.mean(axis=2), U_rom.mean(axis=2), U_eq.mean(axis=1), U_eq_rom.mean(axis=1)
+    T_mc, T_rom, T_eq_mc, T_eq_rom = (temperature_moyenne(X) for X in (U, U_rom, U_eq, U_eq_rom))
     print(f"\nModèle retenu d_u = {d_u}, d_nu = {d_nu}, statistiques sur les {len(nus)} matériaux "
           f"(dont {n_app} d'apprentissage) :")
     moy_mc, ect_mc, ic_mc = statistiques(T_mc)

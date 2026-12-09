@@ -30,6 +30,17 @@ def identite(nu):
     return nu
 
 
+def temperature_moyenne(u):
+    """Observable T = g(u) = int_0^1 u dx, par la formule des trapèzes (u nul aux bords) : T = h sum_i u_i, h = 1/(N+1).
+
+    Dernier axe : les N noeuds intérieurs du maillage uniforme de ]0, 1[. Ordre 2 en h. Remplace l'ancienne
+    définition, la moyenne des N noeuds, qui valait (N + 1) / N fois plus : biais de +2 % pour N = 50.
+    Accepte aussi les tableaux JAX (référence et PINN) : une seule définition de T dans tout le projet.
+    """
+    u = u if hasattr(u, "shape") else np.asarray(u)
+    return u.sum(axis=-1) / (u.shape[-1] + 1)
+
+
 @dataclass(frozen=True)
 class Cas:
     """Un cas d'étude. phi envoie nu dans la variable où l'encodeur du matériau est linéaire, phi_inv en revient."""

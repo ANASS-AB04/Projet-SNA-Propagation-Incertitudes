@@ -39,8 +39,9 @@ Présentation : [presentation/reduction_lineaire.pdf](presentation/reduction_lin
 Vérification du code (`validation/valid_*.py` : solutions et espérances exactes) puis vérification de la solution sur
 les cas de production (`validation/verif_*.py`). On mesure les erreurs d'espace et de temps, on confronte le Monte Carlo
 à des références exactes (affinité en source, Gauss-Hermite en conductivité) et on mesure le biais du réduit dans la
-propagation d'incertitude. Bilan d'erreur sur E[T*] : le Monte Carlo à 500 tirages et la définition de T (moyenne des
-nœuds = +2 % sur ∫u) dominent, à ≈ 1.5e-3 ; l'espace et le temps sont 45 à 3000 fois plus petits.
+propagation d'incertitude. Bilan d'erreur sur E[T*] : le Monte Carlo à 500 tirages domine, à ≈ 1.5e-3 ; l'espace et
+le temps sont 45 à 3000 fois plus petits. L'observable est T = h Σ u_i ≈ ∫u (trapèzes) : l'ancienne moyenne des nœuds,
+qui surestimait ∫u de 2 %, a été corrigée (`chaleur.cas.temperature_moyenne`).
 
 Note : [docs/validation.md](docs/validation.md). Présentation : [presentation/validation.pdf](presentation/validation.pdf)
 (figures : `python3 presentation/figures_validation.py` après les trois scripts `verif_*`, puis `pdflatex validation.tex`
