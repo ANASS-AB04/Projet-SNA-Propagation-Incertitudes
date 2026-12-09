@@ -47,9 +47,29 @@ Note : [docs/validation.md](docs/validation.md). Présentation : [presentation/v
 (figures : `python3 presentation/figures_validation.py` après les trois scripts `verif_*`, puis `pdflatex validation.tex`
 deux fois dans `presentation/`).
 
+## Référence Monte Carlo, PINN (JAX) et choix POD / PINN
+
+- **Monte Carlo de référence** (`main_reference.py`) : 2^20 tirages par cas, modèle complet en JAX (même maillage,
+  intégration exacte en temps par exponentielle de matrice, float64, CPU ou GPU). La référence est elle-même validée
+  contre les valeurs exactes (affinité, Gauss-Hermite), et la convergence du Monte Carlo vers elle (n = 2^6 à 2^16,
+  20 répétitions) est comparée aux prédictions asymptotiques : TCL pour les moments, pont brownien pour W1 et KS.
+- **PINN** (`main_pinn.py`, `reduction/pinn.py`) : un réseau u_θ(x, t; ν) pour tous les matériaux, appris sur l'EDP
+  seule (aucune simulation). Condition initiale, bords et continuité aux interfaces exacts par construction ; sauts de
+  flux dans la perte ; poids de la perte tirés de l'estimation d'énergie, si bien que la perte majore l'erreur
+  (en moyenne sur ν). Courbes de perte et erreurs de suivi contre le problème continu.
+- **Choix POD / PINN** (`reduction/modeles.py`, `main_comparaison.py`) : même interface `trajectoires(nus, t)` /
+  `equilibres(nus)`. Comparaison au modèle complet (appariée, sur les tirages de la référence) et au problème continu
+  (équilibre exact, série exacte en source) : erreurs L∞ et L² des champs et des statistiques, distances W1
+  (Kantorovich-Rubinstein), W2 et Kolmogorov-Smirnov des lois de T.
+- **PlaFRIM** : les calculs longs se lancent sur PlaFRIM, en tâches parallèles d'un nœud chacune. Cluster de
+  formation : nœuds CPU de 24 cœurs (ses GPU K40m sont trop anciens pour JAX) ; PlaFRIM principal : GPU A100.
+  Installation, vérification et soumission dans [plafrim/README.md](plafrim/README.md).
+
 ## Installation
 
-    pip install -r requirements.txt
+    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     # CPU ; sur PlaFRIM : plafrim/installer.sh
+
+JAX récent impose numpy ≥ 2.2 et scipy ≥ 1.15 : un venv autonome évite les conflits avec les paquets du système.
 
 ## Utilisation
 
@@ -63,8 +83,14 @@ deux fois dans `presentation/`).
     python3 validation/verif_monte_carlo.py  # Monte Carlo contre références exactes : 1/sqrt(n), couverture de l'IC (~2 min)
     python3 validation/verif_reduction.py    # réduit dans la propagation d'incertitude : biais, apprentissage (~20 s)
     python3 presentation/figures_validation.py   # figures de la note et de la présentation de validation
+    python3 validation/valid_pinn.py         # code JAX : modèle complet, références continues, métriques, PINN (~1 min)
+    python3 main_reference.py                # Monte Carlo de référence 2^20 et convergence (≈ 20 min par cas sur CPU 8 cœurs)
+    python3 main_pinn.py --cas source        # PINN transitoire et stationnaire (≈ 25 min sur un nœud de 24 cœurs ; --rapide : essai)
+    python3 main_comparaison.py --cas source --methode les_deux   # POD et PINN contre complet et continu (≈ 30 min ; --n 14 : essai)
 
-Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`.
+Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`, les PINN entraînés dans
+`resultats/pinn_<cas>_<problème>.pkl`. `--figure` refait les figures de `main_reference.py`, `main_pinn.py` et
+`main_comparaison.py` depuis ces fichiers, sans recalcul.
 
 ## Structure
 
@@ -73,18 +99,27 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
         modele.py        maillage et opérateur discret A(ν) u + b(ν)
         solveurs.py      régime transitoire (BDF) et équilibre
         monte_carlo.py   tirages, résolutions, statistiques
+        solveurs_jax.py  modèle complet en JAX, par lots (CPU ou GPU), exact en temps
+        metriques.py     erreurs L2 / Linf, distances W1, W2, KS entre lois
         affichage.py     figures
     reduction/
         lineaire.py      POD, sous-espace actif, dynamique latente de Galerkin
+        pinn.py          PINN paramétriques (JAX, optax) : ansatz, perte en énergie, entraînement
+        modeles.py       choix POD ou PINN : interface commune
         affichage.py     figure de synthèse du modèle réduit
     validation/
         valid_*.py       vérification du code : solutions et espérances exactes
         verif_*.py       vérification de la solution sur les cas de production
         references.py    références exactes (affinité, Gauss-Hermite) indépendantes du Monte Carlo
+        solutions_exactes.py  problème continu : équilibre exact, série exacte (source), différences finies fines
+    plafrim/             installation de JAX (CPU ou GPU), vérification, scripts de soumission Slurm
     docs/                notes détaillées : modèle réduit linéaire, vérification et validation
     presentation/        présentations Beamer et scripts de leurs figures
     main.py              étude Monte Carlo des deux cas
     main_reduction.py    modèle réduit linéaire des deux cas
+    main_reference.py    Monte Carlo de référence (2^20 tirages) et convergence
+    main_pinn.py         entraînement des PINN et courbes de perte
+    main_comparaison.py  POD / PINN contre le modèle complet et le problème continu
     visualiser.py        figures du régime transitoire
 
 ## Référence
