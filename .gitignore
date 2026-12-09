@@ -19,3 +19,7 @@ presentation/*.vrb
 
 # Environnement Python local (python3 -m venv .venv && .venv/bin/pip install -r requirements.txt)
 .venv/
+
+# Journaux des tâches Slurm (noms de nœuds, chemins du compte)
+plafrim/*.out
+plafrim/journaux/
