@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, temperature_moyenne
 from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
 
 for nom in ["conductivite", "source"] :
@@ -23,7 +23,7 @@ for nom in ["conductivite", "source"] :
 
     # 3. Gener la grille dans le plan (z1, z2) 
     chemins = np.array([rom.trajectoire(eta, t) for eta in etas])               # traj sur les 20 eta de test pris avant
-    T_chemins = pod.decoder(chemins).mean(axis=2).mean(axis=0)
+    T_chemins = temperature_moyenne(pod.decoder(chemins)).mean(axis=0)
     bas, haut = chemins.min(axis=(0, 1)), chemins.max(axis=(0, 1))              
     bas, haut = bas - 0.15 * (haut - bas), haut + 0.15 * (haut - bas) 
     grilles = [(50, 20), (100, 40), (200, 80)]
@@ -52,7 +52,7 @@ for nom in ["conductivite", "source"] :
         P = np.array([p0] * Q)                                     # un nuage par matériau : tableau (Q, n1, n2)
 
         # Température moyenne T
-        T_cellule = pod.decoder(np.stack([Z1, Z2], axis=-1)).mean(axis=-1)
+        T_cellule = temperature_moyenne(pod.decoder(np.stack([Z1, Z2], axis=-1)))
 
         # 4. On avance et on calcule E[T(t)] 
         E_T = np.empty(len(t))
@@ -89,7 +89,7 @@ for nom in ["conductivite", "source"] :
     plt.title(f"Convergence de l'upwind ({nom})"); plt.legend()
     plt.savefig(Path(__file__).resolve().parent / "resultats" / f"convergence_liouville_{nom}.png", dpi=150)
 
-    T_mc = U.mean(axis=2).mean(axis=0)                         # Monte Carlo du modèle complet, 500 matériaux
+    T_mc = temperature_moyenne(U).mean(axis=0)                 # Monte Carlo du modèle complet, 500 matériaux
     print(f"Masse de chaque nuage à la fin : entre {P.sum(axis=(1, 2)).min() * dz1 * dz2:.12f} "
         f"et {P.sum(axis=(1, 2)).max() * dz1 * dz2:.12f} (conseratif donc doit être = 1)")
     print(f"Plus grand écart sur E[T(t)] entre Liouville (20 matériaux) et Monte Carlo (500) : {np.abs(E_T - T_mc).max():.1e}")
