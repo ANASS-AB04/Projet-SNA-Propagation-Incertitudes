@@ -1,3 +1,6 @@
 numpy>=1.26
 scipy>=1.11
 matplotlib>=3.6
+# Monte Carlo de référence et PINN (JAX) : CPU en local ; sur GPU (PlaFRIM), installer "jax[cuda12]" (plafrim/installer.sh)
+jax>=0.4.30
+optax>=0.2.3
