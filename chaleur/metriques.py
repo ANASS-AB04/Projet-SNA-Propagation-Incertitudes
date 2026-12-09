@@ -81,6 +81,18 @@ def moyenne_ecart_type(X):
     return m, np.sqrt(((Xt - m[..., None])**2).sum(axis=-1) / (Xt.shape[-1] - 1))
 
 
+def moyenne_ecart_type_ponderes(X, w):
+    """Moyenne et écart-type d'une loi discrète : atomes X (axe 0), poids w >= 0 (normalisés à 1).
+
+    Quadrature de E[X] et de Var X = E[(X - E X)^2] (nœuds QMC, cellules de volumes finis) : pas de correction
+    n / (n - 1), qui n'a de sens que pour des tirages indépendants.
+    """
+    X, w = np.asarray(X, dtype=float), np.asarray(w, dtype=float)
+    w = w / w.sum()
+    m = np.tensordot(w, X, axes=(0, 0))
+    return m, np.sqrt(np.tensordot(w, (X - m)**2, axes=(0, 0)))
+
+
 # --- Statistiques contre la référence ----------------------------------------------------------------------------
 
 def erreurs_statistique(s, s_ref, t=None, h=None):
@@ -144,6 +156,35 @@ def quantiles_moyens(x, L=2**14):
     j = np.minimum(np.floor(p).astype(int), n - 1)
     fr = (p - j).reshape(-1, *([1] * (s.ndim - 1)))
     return L * np.diff(c[j] + fr * s[j] / n, axis=0)
+
+
+def quantiles_moyens_ponderes(x, w, L=2**14):
+    """Fonction quantile moyennée par blocs d'une loi discrète pondérée : atomes x (axe 0), poids w >= 0.
+
+    Q_i = L int_{i/L}^{(i+1)/L} F^-1(p) dp, avec F^-1 = x_(j) sur [P_(j-1), P_j[ (poids cumulés des atomes triés).
+    Calcul par recouvrement exact des intervalles des atomes et des blocs (pas de différence de cumuls, qui
+    multiplierait l'arrondi par L). Poids égaux 1/n : redonne quantiles_moyens(x, L). Poids multiples de 1/L : Q est
+    la loi exacte (W_p et KS entre deux telles lois sont exacts). x et w de même forme ; w peut aussi être (n,) pour
+    des atomes x (n, ...) : une loi par colonne.
+    """
+    x, w = np.asarray(x, dtype=float), np.asarray(w, dtype=float)
+    if w.ndim == 1 and x.ndim > 1:
+        w = w.reshape(len(x), *([1] * (x.ndim - 1)))
+    w = np.broadcast_to(w, x.shape)
+    if x.ndim > 1:
+        x2, w2 = x.reshape(len(x), -1), w.reshape(len(x), -1)
+        Q = [quantiles_moyens_ponderes(x2[:, k], w2[:, k], L) for k in range(x2.shape[1])]
+        return np.stack(Q, axis=1).reshape(L, *x.shape[1:])
+    if np.any(w < 0) or not w.sum() > 0:
+        raise ValueError("poids négatifs ou tous nuls")
+    o = np.argsort(x, kind="stable")
+    x, P = x[o], np.cumsum(w[o])
+    P = P / P[-1]                                                    # fins des intervalles des atomes
+    u = np.unique(np.concatenate([[0.0], P[:-1], np.arange(1, L) / L, [1.0]]))
+    milieu, longueur = 0.5 * (u[:-1] + u[1:]), np.diff(u)
+    atome = np.minimum(np.searchsorted(P, milieu, side="right"), len(x) - 1)
+    bloc = np.minimum((milieu * L).astype(int), L - 1)
+    return L * np.bincount(bloc, weights=longueur * x[atome], minlength=L)
 
 
 def wasserstein_quantiles(Qa, Qb, p=1):
