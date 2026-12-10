@@ -387,6 +387,15 @@ class ErreursReference:
         self.ic_E_T = 1.96 * d["sd_T"] / np.sqrt(self.n)                   # IC à 95 % de la référence elle-même
         self.ic_E_Teq = 1.96 * float(d["sd_Teq"]) / np.sqrt(self.n)
 
+    @classmethod
+    def contre(cls, s, h):
+        """Les mêmes erreurs contre une autre propagation s (par exemple le complet aux mêmes nœuds : écart apparié,
+        qui retire l'erreur de quadrature commune)."""
+        e = cls.__new__(cls)
+        e.nom, e.n, e.L, e.t, e.x, e.h, e.ref = s.nom, None, s.Q_T.shape[0], s.t, None, h, s
+        e.ic_E_T, e.ic_E_Teq = np.zeros_like(s.E_T), 0.0
+        return e
+
     def __call__(self, s):
         r, t, h = self.ref, self.t, self.h
         if s.E_T.shape != r.E_T.shape or not np.allclose(s.t, t) or s.Q_T.shape != r.Q_T.shape:

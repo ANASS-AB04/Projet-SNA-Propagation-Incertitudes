@@ -298,10 +298,17 @@ for nom, cas in CAS.items():
                 np.abs(s.Q_T - met.quantiles_moyens(T, L)).max())
     e = err(s)
     rapport = (np.abs(s.E_T - err.ref.E_T)[1:] / err.ic_E_T[1:]).max()
+    # Écarts appariés (contre une autre propagation) : nuls contre soi, E[T] direct, KS symétrique.
+    s2 = Caracteristiques().propager(modeles[nom]["complet"], MateriauxLatents.qmc(cas, 8, graine=1), err.t)
+    a, b = ErreursReference.contre(s, err.h)(s2), ErreursReference.contre(s2, err.h)(s)
+    apparie = (all(np.all(np.asarray(v) == 0) for k, v in ErreursReference.contre(s, err.h)(s).items()
+                   if k != "résumé" for v in (v.values() if isinstance(v, dict) else [v]))
+               and a["E[T(t)]"]["Linf"] == np.abs(s2.E_T - s.E_T).max()
+               and np.array_equal(a["KS T(t)"], b["KS T(t)"]) and a["KS T*"] == b["KS T*"])
     print(f"  {nom:12s} : erreurs de la référence contre elle-même nulles : {nulles} ; moments et quantiles "
-          f"pondérés {e_mom:.0e} ;\n{'':16s} complet aux 256 nœuds QMC : max_t |dE[T]| = {e['E[T(t)]']['Linf']:.1e} "
-          f"({rapport:.1f} IC de la référence), |dE[T*]| = {abs(e['E[T*]']):.1e} (IC {err.ic_E_Teq:.0e}) ; "
-          f"lois : max_t KS = {e['KS T(t)'].max():.1e}")
-    assert nulles and e_mom < 1e-14 and rapport < 2
+          f"pondérés {e_mom:.0e} ; écarts appariés cohérents : {apparie} ;\n{'':16s} complet aux 256 nœuds QMC : "
+          f"max_t |dE[T]| = {e['E[T(t)]']['Linf']:.1e} ({rapport:.1f} IC de la référence), |dE[T*]| = "
+          f"{abs(e['E[T*]']):.1e} (IC {err.ic_E_Teq:.0e}) ; lois : max_t KS = {e['KS T(t)'].max():.1e}")
+    assert nulles and e_mom < 1e-14 and rapport < 2 and apparie
 
 print(f"\nVérification de la propagation de Liouville réduite : OK ({time.perf_counter() - debut:.0f} s)")
