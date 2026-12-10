@@ -65,6 +65,51 @@ deux fois dans `presentation/`).
   formation : nœuds CPU de 24 cœurs (ses GPU K40m sont trop anciens pour JAX) ; PlaFRIM principal : GPU A100.
   Installation, vérification et soumission dans [plafrim/README.md](plafrim/README.md).
 
+## Liouville réduite : POD ou PINN
+
+Support d'Iollo, p. 2–3 : pour des matériaux ν_q de poids w_q, la loi de l'état réduit est transportée par
+∂_t p_q + ∇_z·(f(z, ν_q) p_q) = 0, et μ_t ≈ Σ_q w_q p_q. `main_liouville.py` le fait avec la POD (volumes finis upwind,
+20 matériaux). `reduction/liouville.py` reprend son algorithme en classes (identique au bit près, et en JAX) et y ajoute
+le PINN :
+
+| Dynamique latente ż = f(z, ν) | Plan latent (d_u = 2) | f |
+|---|---|---|
+| `GalerkinPOD` | POD du modèle complet | Galerkin (intrusif), matériau réduit ν̃ = D(E(ν)) |
+| `InferenceOperateurs` | POD des clichés du PINN | Â(ν) z + ĉ(ν), affine en ν, ajustée par moindres carrés sur z et ż = Vᵀ ∂_t u_θ (dérivée exacte du PINN par `jax.jvp`) : inférence d'opérateurs (Peherstorfer et Willcox, 2016), sans aucune simulation du modèle complet |
+
+Le transport se fait par les caractéristiques (exactes : l'état initial étant fixé, chaque loi conditionnelle reste un
+Dirac, p. 3 du support) ou par volumes finis. Les matériaux sont 2^8 nœuds QMC (Sobol brouillé, Owen 1997 ; poids 1/Q),
+les mêmes pour toutes les variantes, ce qui sépare les erreurs : quadrature, réduction du matériau, POD et Galerkin,
+dynamique apprise, volumes finis. Erreurs contre la référence à 2^20 tirages : E et σ de T(t) (L∞, L²), E[u] et σ[u]
+en (x, t), lois de T(t) et de T* (W1/σ, W2/σ, KS) ; puis contre le complet aux mêmes nœuds (écarts appariés, sans
+l'erreur de quadrature).
+
+| Q = 2^8, volumes finis 200 × 80 | conductivité : max_t \|ΔE[T(t)]\| | max_t W1/σ | source : max_t \|ΔE[T(t)]\| | max_t W1/σ |
+|---|---|---|---|---|
+| IC à 95 % de la référence | 1e-4 | | 3e-5 | |
+| complet, caractéristiques (quadrature seule) | 6.6e-5 | 0.026 | 1.7e-5 | 0.052 |
+| POD, caractéristiques | 1.2e-3 | 0.041 | 7.4e-4 | 0.086 |
+| POD, volumes finis | 1.4e-3 | 0.19 | 1.8e-3 | 4.2 |
+| PINN, caractéristiques | 1.2e-4 | 0.030 | 6.5e-5 | 0.053 |
+| PINN → POD + dynamique apprise, caractéristiques | 1.1e-3 | 0.053 | 7.5e-4 | 0.084 |
+| PINN → POD + dynamique apprise, volumes finis | 1.9e-3 | 0.18 | 1.9e-3 | 4.2 |
+
+- **Le PINN, en caractéristiques, est le meilleur réduit**, d'un ordre de grandeur sur E[T(t)]. Sur les lois, il est au
+  plancher de la quadrature, comme le complet aux mêmes nœuds. Pour T*, ce plancher (W1/σ ≈ 0.03 en moyenne sur
+  10 brouillages) est 2.5 à 3 fois plus bas qu'avec 2^8 tirages Monte Carlo (≈ 0.08).
+- **La dynamique apprise sur le PINN ferme presque aussi bien que Galerkin.** Son résidu sur ż vaut 2.6e-2
+  (conductivité) et 1.9e-3 (source) sur les nœuds QMC, jamais vus, comme à l'apprentissage ; Â(ν_q) est stable.
+  L'erreur vient surtout des 2 modes : en conductivité, max_t |ΔT| vaut en moyenne 2.0e-3 pour la projection du PINN et
+  2.5e-3 avec la dynamique apprise (POD : 2.0e-3 et 2.1e-3 avec Galerkin). En conductivité, E[T*] est 16 fois plus
+  juste qu'avec la POD (|ΔE[T*]| = 2.1e-5 contre 3.4e-4, dont 1.5e-4 dus à la réduction du matériau, que la dynamique
+  apprise évite en prenant ν entier).
+- **Les volumes finis convergent à l'ordre 1 vers les caractéristiques de la même dynamique** (0.96 et 0.97), mais leur
+  diffusion numérique domine les lois aux premiers instants, surtout en source, où σ[T(t)] croît lentement depuis 0
+  (2.7e-3 à t = 0.02, contre 1.7e-2 en volumes finis). Ils coûtent 70 à 130 s, contre 1 s pour les caractéristiques.
+  Avec un état initial fixé, les caractéristiques sont exactes et bien moins chères.
+
+Figures : `resultats/liouville_pinn_{conductivite,source}.png` (écarts selon t, quantiles de T*, nuages latents à t = 1).
+
 ## Installation
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     # CPU ; sur PlaFRIM : plafrim/installer.sh
@@ -87,10 +132,12 @@ JAX récent impose numpy ≥ 2.2 et scipy ≥ 1.15 : un venv autonome évite les
     python3 main_reference.py                # Monte Carlo de référence 2^20 et convergence (≈ 20 min par cas sur CPU 8 cœurs)
     python3 main_pinn.py --cas source        # PINN transitoire et stationnaire (≈ 25 min sur un nœud de 24 cœurs ; --rapide : essai)
     python3 main_comparaison.py --cas source --methode les_deux   # POD et PINN contre complet et continu (≈ 30 min ; --n 14 : essai)
+    python3 validation/valid_liouville.py    # Liouville réduite : algorithme de main_liouville.py au bit près, ordre 1, inférence (~4 min)
+    python3 main_liouville_pinn.py --cas source --convergence     # Liouville réduite, POD et PINN, contre la référence (3 à 5 min)
 
 Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`, les PINN entraînés dans
-`resultats/pinn_<cas>_<problème>.pkl`. `--figure` refait les figures de `main_reference.py`, `main_pinn.py` et
-`main_comparaison.py` depuis ces fichiers, sans recalcul.
+`resultats/pinn_<cas>_<problème>.pkl`. `--figure` refait les figures de `main_reference.py`, `main_pinn.py`,
+`main_comparaison.py` et `main_liouville_pinn.py` depuis ces fichiers, sans recalcul.
 
 ## Structure
 
@@ -105,7 +152,9 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
     reduction/
         lineaire.py      POD, sous-espace actif, dynamique latente de Galerkin
         pinn.py          PINN paramétriques (JAX, optax) : ansatz, perte en énergie, entraînement
-        modeles.py       choix POD ou PINN : interface commune
+        modeles.py       choix POD ou PINN (ou complet) : interface commune
+        liouville.py     Liouville réduite : matériaux QMC, dynamiques latentes (Galerkin, opérateurs appris sur le
+                         PINN), caractéristiques, volumes finis, erreurs contre la référence
         affichage.py     figure de synthèse du modèle réduit
     validation/
         valid_*.py       vérification du code : solutions et espérances exactes
@@ -120,8 +169,13 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
     main_reference.py    Monte Carlo de référence (2^20 tirages) et convergence
     main_pinn.py         entraînement des PINN et courbes de perte
     main_comparaison.py  POD / PINN contre le modèle complet et le problème continu
+    main_liouville.py    Liouville en volumes finis avec la POD (20 matériaux)
+    main_liouville_pinn.py  Liouville réduite avec la POD ou le PINN, contre le Monte Carlo de référence
     visualiser.py        figures du régime transitoire
 
-## Référence
+## Références
 
-Iollo, *Réduction d'incertitude par l'équation de Liouville* (support de cours, non inclus dans le dépôt).
+- Iollo, *Réduction d'incertitude par l'équation de Liouville* (support de cours, non inclus dans le dépôt).
+- Peherstorfer, Willcox, *Data-driven operator inference for nonintrusive projection-based model reduction*,
+  Computer Methods in Applied Mechanics and Engineering 306 (2016), 196–215.
+- Owen, *Scrambled net variance for integrals of smooth functions*, Annals of Statistics 25 (1997), 1541–1562.
