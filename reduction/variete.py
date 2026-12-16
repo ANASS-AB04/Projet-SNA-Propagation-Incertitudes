@@ -15,8 +15,10 @@ Propriétés par construction :
 - N = 0 redonne la POD : la dernière couche est nulle à l'initialisation, l'apprentissage part de la POD.
 
 Galerkin : A(nu) est symétrique définie négative, donc f_nu = -grad Psi_nu avec
-Psi_nu(u) = 1/2 <u, -A u>_h - <b, u>_h = 1/2 |u - u*|_E^2 + cste. Alors dz/dt = -G^-1 grad_z(Psi_nu o D), G = J^T J :
-flot de gradient (Psi_nu(D(z(t))) décroît), et l'équilibre latent minimise |D(z; nu) - u*|_E (Céa sur la variété).
+Psi_nu(u) = 1/2 <u, -A u>_h - <b, u>_h = 1/2 |u - u*|_E^2 + cste. Alors dz/dt = -G^-1 grad_z(Psi_nu o D), avec
+G = h J^T J la métrique induite par <., .>_h :
+flot de gradient (Psi_nu(D(z(t))) décroît), et l'équilibre latent est un point critique de |D(z; nu) - u*|_E : la
+meilleure approximation de u* sur la variété s'il en est le minimum global (Céa sur la variété ; vérifié).
 Borne a posteriori, avec e = u - D(z(t)) et le résidu r = (I - J J^+) f_nu(D(z)) :
     |e(t)|_h^2 + int_0^t |e|_E^2 <= |e(0)|_h^2 + int_0^t |r|_E*^2,   |v|_E^2 = <v, -A v>_h,   |r|_E*^2 = <r, (-A)^-1 r>_h
 

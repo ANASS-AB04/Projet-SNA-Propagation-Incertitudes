@@ -29,10 +29,10 @@ from chaleur.solveurs_jax import ChaleurJAX                            # float64
 import jax
 import jax.numpy as jnp
 
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS
 from reduction.liouville import GalerkinPOD
 from reduction.modeles import ModelePOD, RESULTATS
-from reduction.pinn import init_reseau, loi_jax
+from reduction.pinn import loi_jax
 from reduction.variete import (PERTES, Donnees, GalerkinVariete, Lots, VarieteConditionnee, charger,
                                decomposition_affine, operateurs, perte_jeu, trajectoires_exactes)
 

@@ -1,6 +1,6 @@
 # Calculs sur PlaFRIM
 
-Monte Carlo de référence, entraînement des PINN et comparaison POD / PINN sur PlaFRIM. Documentation utilisateurs :
+Monte Carlo de référence, entraînement des PINN, comparaison POD / PINN et variété conditionnée sur PlaFRIM. Documentation utilisateurs :
 <https://plafrim-users.gitlabpages.inria.fr/doc/> (elle fait foi en cas de doute).
 
 | Script | Rôle |
@@ -10,6 +10,7 @@ Monte Carlo de référence, entraînement des PINN et comparaison POD / PINN sur
 | `reference.sbatch` | `main_reference.py` : référence à 2^20 tirages et convergence |
 | `pinn.sbatch` | `main_pinn.py` : entraînement des PINN d'un cas (ou d'un seul problème) |
 | `comparaison.sbatch` | `main_comparaison.py` : POD et PINN contre le modèle complet et le continu |
+| `variete.sbatch` | `main_variete.py` : variété conditionnée + Galerkin d'un cas (3 pertes en parallèle, puis évaluation) |
 | `env.sh` | commun aux scripts : trouve et active le venv, se place à la racine du projet |
 
 ## Deux clusters
@@ -97,6 +98,17 @@ rsync -av -e "ssh -o ControlPath=$HOME/.ssh/plafrim-sna.sock" resultats/referenc
 sbatch plafrim/comparaison.sbatch conductivite                         # puis source
 ```
 
+La variété conditionnée par le matériau demande les mêmes données, plus les PINN pour sa ligne de comparaison
+(facultative). Chaque tâche entraîne les trois décodeurs d'un cas en parallèle (pertes `l2`, `energie`, `complete`,
+un tiers du nœud chacun), puis les évalue ensemble :
+
+```bash
+rsync -av -e "ssh -o ControlPath=$HOME/.ssh/plafrim-sna.sock" resultats/reference_*.npz \
+      resultats/monte_carlo_*.npz resultats/pinn_*.pkl formation:projet_SNA/resultats/   # depuis la machine locale
+sbatch plafrim/variete.sbatch conductivite
+sbatch plafrim/variete.sbatch source               # journaux : plafrim/sna-variete-<tâche>[-<perte>].out
+```
+
 Enchaînement par dépendances : `sbatch --dependency=afterok:<tâche1>:<tâche2> plafrim/comparaison.sbatch source`.
 Autres réglages : les options de `main_pinn.py` suivent le problème, par exemple
 `sbatch plafrim/pinn.sbatch source transitoire --adam 40000 --largeur 96`.
@@ -107,7 +119,7 @@ Depuis la machine locale :
 
 ```bash
 rsync -av -e "ssh -o ControlPath=$HOME/.ssh/plafrim-sna.sock" \
-      --include="pinn_*" --include="comparaison_*" --include="reference_*" --exclude="*" \
+      --include="pinn_*" --include="comparaison_*" --include="reference_*" --include="variete_*" --exclude="*" \
       formation:projet_SNA/resultats/ resultats/
 ```
 
