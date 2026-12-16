@@ -94,7 +94,8 @@ l'erreur de quadrature).
 | PINN → POD + dynamique apprise, caractéristiques | 1.1e-3 | 0.053 | 7.5e-4 | 0.084 |
 | PINN → POD + dynamique apprise, volumes finis | 1.9e-3 | 0.18 | 1.9e-3 | 4.2 |
 
-- **Le PINN, en caractéristiques, est le meilleur réduit**, d'un ordre de grandeur sur E[T(t)]. Sur les lois, il est au
+- **Le PINN, en caractéristiques, est le meilleur de ces réduits**, d'un ordre de grandeur sur E[T(t)] (la variété
+  conditionnée, section suivante, fait mieux). Sur les lois, il est au
   plancher de la quadrature, comme le complet aux mêmes nœuds. Pour T*, ce plancher (W1/σ ≈ 0.03 en moyenne sur
   10 brouillages) est 2.5 à 3 fois plus bas qu'avec 2^8 tirages Monte Carlo (≈ 0.08).
 - **La dynamique apprise sur le PINN ferme presque aussi bien que Galerkin.** Son résidu sur ż vaut 2.6e-2
@@ -109,6 +110,46 @@ l'erreur de quadrature).
   Avec un état initial fixé, les caractéristiques sont exactes et bien moins chères.
 
 Figures : `resultats/liouville_pinn_{conductivite,source}.png` (écarts selon t, quantiles de T*, nuages latents à t = 1).
+
+## Variété conditionnée par le matériau et Galerkin sur la variété
+
+Encodeur-décodeur **non linéaire** à d_u = 2, puis Galerkin dans l'espace latent. Un autoencodeur, même non linéaire,
+ne bat pas la POD à d_u = 2 : u dépend de (t, ν₁, ν₂, ν₃), il manque une dimension, pas de la courbure. Le matériau
+étant connu pour chaque nuage de la Liouville (les nœuds ν_q), on le donne au décodeur :
+
+    z = Vᵀ(u − ū)                          la POD : même plan latent, même z₀ pour tous les matériaux
+    D(z; ν) = ū + V z + V̄ N_θ(z, p(ν))     V̄ : les 48 autres modes POD ; N_θ : perceptron tanh, nul au départ
+    ż = J⁺ f_ν(D(z; ν)),  J = ∂_z D       Galerkin sur la variété (Lee et Carlberg, 2020)
+
+E(D(z; ν)) = z et JᵀJ ≥ I par construction. La Galerkin garde le flot de gradient (énergie décroissante, équilibres
+stables) et admet une borne a posteriori, ‖e(t)‖² + ∫‖e‖²_E ≤ ‖e(0)‖² + ∫‖r‖²_E*, avec r = (I − JJ⁺) f_ν(D(z)). Cette
+borne, évaluée sur la solution projetée, sert de perte (norme d'énergie + résidu, sans poids réglés ; variantes `l2` et
+`energie` pour comparer). Entraînement sur les trajectoires exactes du modèle complet (400 matériaux), Adam puis L-BFGS,
+≈ 12 min sur un tiers de nœud PlaFRIM (`plafrim/variete.sbatch`).
+
+| d_u = 2, 100 matériaux de test | conductivité : Galerkin, moy. / max | max_t \|ΔT\| moyen | source : Galerkin, moy. / max | max_t \|ΔT\| moyen |
+|---|---|---|---|---|
+| POD (d_ν = 2) + Galerkin | 2.2e-2 / 2.2e-1 | 2.2e-3 | 1.2e-2 / 4.5e-2 | 7.9e-4 |
+| variété (perte complète) + Galerkin | 3.3e-4 / 2.0e-2 | 8.7e-5 | 3.4e-5 / 2.4e-4 | 2.0e-5 |
+
+| Liouville, Q = 2^8, caractéristiques | conductivité : max_t \|ΔE[T(t)]\| | écart apparié au complet | source : max_t \|ΔE[T(t)]\| | écart apparié |
+|---|---|---|---|---|
+| complet (quadrature seule) | 6.6e-5 | | 1.7e-5 | |
+| POD (d_ν = 2) + Galerkin | 1.2e-3 | 1.3e-3 | 7.4e-4 | 7.4e-4 |
+| PINN | 1.2e-4 | 1.5e-4 | 6.5e-5 | 6.1e-5 |
+| variété (perte complète) + Galerkin | 5.6e-5 | 2.5e-5 | 2.0e-5 | 2.0e-5 |
+
+- **L'erreur de Galerkin baisse de 68 fois (conductivité) et 330 fois (source) en moyenne.** La fermeture tient :
+  Galerkin reste à 8 % et 1 % de l'erreur de projection. La borne a posteriori est vraie pour chaque matériau de test
+  et à chaque instant, avec une efficacité ≤ 5.
+- **La Liouville atteint le plancher de quadrature dans les deux cas** et fait mieux que le PINN : 6 et 3 fois plus près
+  du complet sur E[T(t)], 7 et 30 fois sur W1/σ. Le gain vient du décodeur : la POD à ν entier (variété plate) n'en
+  apporte aucun.
+- **Reste un matériau** de la queue de la loi en conductivité, k = (2.43, 0.53, 1.84) : 2 % (22 % avec la POD), une
+  limite de représentation (projection : 1.9 %).
+
+Note détaillée (mesures préliminaires, choix, calculs, tests, résultats, références) :
+[docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md). Figures : `resultats/variete_{conductivite,source}.png`.
 
 ## Installation
 
@@ -134,10 +175,13 @@ JAX récent impose numpy ≥ 2.2 et scipy ≥ 1.15 : un venv autonome évite les
     python3 main_comparaison.py --cas source --methode les_deux   # POD et PINN contre complet et continu (≈ 30 min ; --n 14 : essai)
     python3 validation/valid_liouville.py    # Liouville réduite : algorithme de main_liouville.py au bit près, ordre 1, inférence (~4 min)
     python3 main_liouville_pinn.py --cas source --convergence     # Liouville réduite, POD et PINN, contre la référence (3 à 5 min)
+    python3 validation/valid_variete.py      # variété conditionnée : POD retrouvée, Galerkin, pertes, borne a posteriori (~1 min)
+    python3 main_variete.py --cas source     # variété + Galerkin : entraîne (≈ 12 min par perte ; --rapide : essai) ou charge, puis évalue
 
 Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`, les PINN entraînés dans
-`resultats/pinn_<cas>_<problème>.pkl`. `--figure` refait les figures de `main_reference.py`, `main_pinn.py`,
-`main_comparaison.py` et `main_liouville_pinn.py` depuis ces fichiers, sans recalcul.
+`resultats/pinn_<cas>_<problème>.pkl`, les décodeurs de la variété dans `resultats/variete_<cas>_<perte>.pkl`.
+`--figure` refait les figures de `main_reference.py`, `main_pinn.py`, `main_comparaison.py`, `main_liouville_pinn.py` et
+`main_variete.py` depuis ces fichiers, sans recalcul.
 
 ## Structure
 
@@ -155,6 +199,8 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
         modeles.py       choix POD ou PINN (ou complet) : interface commune
         liouville.py     Liouville réduite : matériaux QMC, dynamiques latentes (Galerkin, opérateurs appris sur le
                          PINN), caractéristiques, volumes finis, erreurs contre la référence
+        variete.py       encodeur-décodeur conditionné par le matériau, perte (borne a posteriori), Galerkin sur la
+                         variété
         affichage.py     figure de synthèse du modèle réduit
     validation/
         valid_*.py       vérification du code : solutions et espérances exactes
@@ -162,7 +208,7 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
         references.py    références exactes (affinité, Gauss-Hermite) indépendantes du Monte Carlo
         solutions_exactes.py  problème continu : équilibre exact, série exacte (source), différences finies fines
     plafrim/             installation de JAX (CPU ou GPU), vérification, scripts de soumission Slurm
-    docs/                notes détaillées : modèle réduit linéaire, vérification et validation
+    docs/                notes détaillées : modèles réduits linéaire et non linéaire, vérification et validation
     presentation/        présentations Beamer et scripts de leurs figures
     main.py              étude Monte Carlo des deux cas
     main_reduction.py    modèle réduit linéaire des deux cas
@@ -171,6 +217,7 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
     main_comparaison.py  POD / PINN contre le modèle complet et le problème continu
     main_liouville.py    Liouville en volumes finis avec la POD (20 matériaux)
     main_liouville_pinn.py  Liouville réduite avec la POD ou le PINN, contre le Monte Carlo de référence
+    main_variete.py      variété conditionnée + Galerkin, contre la POD, le PINN et la référence
     visualiser.py        figures du régime transitoire
 
 ## Références
@@ -179,3 +226,6 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
 - Peherstorfer, Willcox, *Data-driven operator inference for nonintrusive projection-based model reduction*,
   Computer Methods in Applied Mechanics and Engineering 306 (2016), 196–215.
 - Owen, *Scrambled net variance for integrals of smooth functions*, Annals of Statistics 25 (1997), 1541–1562.
+- Lee, Carlberg, *Model reduction of dynamical systems on nonlinear manifolds using deep convolutional autoencoders*,
+  Journal of Computational Physics 404 (2020), 108973. Les autres références de la variété sont dans
+  [docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md).
