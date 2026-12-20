@@ -13,7 +13,27 @@ from scipy import stats
 
 from chaleur.modele import Chaleur1D, zones
 
-N, M = 50, 3                                                   # noeuds intérieurs, zones
+N, M = 50, 3                                                   # noeuds intérieurs (production), zones
+
+
+def suffixe_maillage(n):
+    """Suffixe des fichiers de résultats du maillage à n noeuds intérieurs : "" pour la production (N = 50), "_N74"
+    sinon. Les fichiers du maillage de production gardent ainsi leurs noms."""
+    return "" if n == N else f"_N{n}"
+
+
+def interfaces_alignees(n):
+    """Les interfaces x = 1/3 et 2/3 tombent sur des noeuds si n + 1 est multiple de M. Sinon, la conductivité,
+    évaluée au milieu des mailles, est décalée d'une fraction de maille : ordre 1 au lieu de 2 (docs/validation.md)."""
+    return (n + 1) % M == 0
+
+
+def avertir_maillage(n):
+    """Message à afficher si le maillage n'aligne pas les interfaces sur des noeuds (chaîne vide sinon)."""
+    if interfaces_alignees(n):
+        return ""
+    return (f"Attention : N + 1 = {n + 1} n'est pas multiple de {M}, les interfaces tombent entre deux noeuds "
+            f"(conductivité à l'ordre 1 au lieu de 2) ; N + 1 multiple de {M} conseillé (par exemple N = 74 ou 101).")
 
 
 def par_zone(x, nu):

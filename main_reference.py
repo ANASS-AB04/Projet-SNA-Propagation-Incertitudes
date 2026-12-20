@@ -3,9 +3,11 @@
     python main_reference.py                                              # les deux cas (≈ 20 min par cas sur CPU 8 cœurs)
     python main_reference.py --cas source --n-ref 14 --n-max 12 -R 5      # essai rapide (écrase le .npz du cas !)
     python main_reference.py --figure                                     # figures seules, depuis les .npz
+    python main_reference.py --cas source --N 101 --sans-convergence     # autre maillage : reference_source_N101.npz
 
 Modèle complet exact en temps (chaleur/solveurs_jax.py) : même maillage et mêmes instants que main.py, tirages
-indépendants des siens (graine 20261209). Pour chaque cas :
+indépendants des siens (graine 20261209). Les tirages ne dépendent pas du maillage (--N) : les références de deux
+maillages sont appariées (nombres aléatoires communs), leur écart est peu bruité. Pour chaque cas :
     1. contrôle du modèle JAX contre le solveur de production (opérateur, BDF serré, équilibre) ;
     2. référence : moyenne et écart-type de T(t), de T* et des champs u(x, t), u*(x) ; fonctions quantiles de T(t), de
        T* et de u en x = 1/6, 1/2, 5/6 ; tirages nu et valeurs de T* conservés pour les comparaisons appariées ;
@@ -13,7 +15,8 @@ indépendants des siens (graine 20261209). Pour chaque cas :
        Gauss-Hermite en conductivité) : écarts réduits z ;
     4. convergence : R répétitions indépendantes de n = 2^6, 2^8, ..., 2^n_max tirages (préfixes emboîtés), contre la
        référence ; chaque erreur est comparée à sa prédiction asymptotique (TCL ; pont brownien pour W1 et KS).
-Écrit resultats/reference_{cas}.npz et resultats/reference_{cas}.png.
+Écrit resultats/reference_{cas}.npz et resultats/reference_{cas}.png (suffixe _N<N> hors du maillage de production ;
+--sans-convergence omet l'étude 4, qui ne dépend pas du maillage).
 """
 import argparse
 import time
@@ -28,7 +31,7 @@ import jax
 import jax.numpy as jnp
 
 from chaleur import metriques as met
-from chaleur.cas import CAS, M, temperature_moyenne
+from chaleur.cas import CAS, M, N, avertir_maillage, suffixe_maillage, temperature_moyenne
 from chaleur.monte_carlo import tirer
 from chaleur.solveurs import transitoire, stationnaire
 from validation.references import reference as reference_exacte
@@ -161,8 +164,9 @@ def resume(err, prediction, tailles):
 
 
 def tracer(ref, ex, tailles, prediction, lignes, fichier, titre, n_ref, R):
-    """Référence T(t) et valeurs exactes, loi de T*, convergence du Monte Carlo et prédictions asymptotiques."""
-    fig, ax = plt.subplots(1, 3, figsize=(15, 4.5))
+    """Référence T(t) et valeurs exactes, loi de T*, convergence du Monte Carlo et prédictions asymptotiques (troisième
+    panneau omis si lignes est None : référence sans étude de convergence)."""
+    fig, ax = plt.subplots(1, 3 if lignes is not None else 2, figsize=(15 if lignes is not None else 10, 4.5))
     niveaux = (np.arange(L) + 0.5) / L
     q = lambda p: ref["Q_T"][np.searchsorted(niveaux, p)]
     ax[0].fill_between(t, q(0.05), q(0.95), color="b", alpha=0.15, label="quantiles 5–95 %")
@@ -181,6 +185,11 @@ def tracer(ref, ex, tailles, prediction, lignes, fichier, titre, n_ref, R):
     ax[1].set(xlabel="$T^*$ (cadre : quantiles 0,05 à 99,95 %)", ylabel="densité",
               title=f"Loi de l'équilibre $T^*$ (quantiles 5, 50, 95 %)")
 
+    if lignes is None:
+        fig.suptitle(titre)
+        fig.tight_layout()
+        fig.savefig(fichier, dpi=150)
+        return
     n = np.asarray(tailles, dtype=float)
     for k, nom in (("E[T*]", "$|E_n - E|\\,/\\,\\sigma$ ($T^*$)"), ("sigma[T*]", "$|\\sigma_n - \\sigma|\\,/\\,\\sigma$ ($T^*$)"),
                    ("E[u] L2_xt", "$\\|E_n[u] - E[u]\\|\\,/\\,\\|\\sigma_u\\|$"),
@@ -197,8 +206,9 @@ def tracer(ref, ex, tailles, prediction, lignes, fichier, titre, n_ref, R):
 
 def traiter(nom, cas, args, i_cas):
     """Contrôle, référence, validation et convergence pour un cas ; écrit le .npz et la figure."""
-    print(f"\n{cas.titre}")
-    pb = cas.probleme()
+    print(f"\n{cas.titre} (N = {args.N})")
+    pb = cas.probleme(args.N)
+    suffixe = suffixe_maillage(args.N)
     mod = ChaleurJAX(pb, t)
     controler(mod, pb, cas)
 
@@ -230,6 +240,15 @@ def traiter(nom, cas, args, i_cas):
     E, sd = np.append(ref["E_T"], ref["E_Teq"]), np.append(ref["sd_T"], ref["sd_Teq"])
     ex = valider(mod, nom, E, sd, np.append(ref["kurt_T"], ref["kurt_Teq"]), n_ref)
 
+    if args.sans_convergence:
+        dossier.mkdir(exist_ok=True)
+        np.savez(dossier / f"reference_{nom}{suffixe}.npz", t=t, x=pb.x, nu=nus, n_ref=n_ref, graine=args.graine, L=L,
+                 x_points=X_POINTS, t_lois=t[i_lois], E_exact=ex[0], sd_exact=ex[1], z_E=ex[2], z_sd=ex[3],
+                 duree=duree, appareil=appareil(), **{k: v for k, v in ref.items() if k not in ("h", "centre")})
+        tracer(ref, ex, None, None, None, dossier / f"reference_{nom}{suffixe}.png", f"{cas.titre} (N = {args.N})",
+               n_ref, 0)
+        return
+
     # 4. Convergence
     debut = time.perf_counter()
     f = chaine(mod, P, i_lois, BLOC, centre, centre_eq)
@@ -248,25 +267,31 @@ def traiter(nom, cas, args, i_cas):
             assert rapport is None or np.all(np.abs(rapport[1:] - 1) < 3 / np.sqrt(args.repetitions)), (k, rapport)
 
     dossier.mkdir(exist_ok=True)
-    np.savez(dossier / f"reference_{nom}.npz", t=t, x=pb.x, nu=nus, n_ref=n_ref, graine=args.graine, L=L,
+    np.savez(dossier / f"reference_{nom}{suffixe}.npz", t=t, x=pb.x, nu=nus, n_ref=n_ref, graine=args.graine, L=L,
              x_points=X_POINTS, t_lois=t[i_lois], E_exact=ex[0], sd_exact=ex[1], z_E=ex[2], z_sd=ex[3],
              tailles=tailles, noms_erreurs=list(err), erreurs=np.array(list(err.values())),
              predictions=np.array([prediction.get(k, np.full(len(tailles), np.nan)) for k in err]),
-             **{k: v for k, v in ref.items() if k not in ("h", "centre")})
-    tracer(ref, ex, tailles, prediction, lignes, dossier / f"reference_{nom}.png", cas.titre, n_ref, args.repetitions)
+             duree=duree, appareil=appareil(), **{k: v for k, v in ref.items() if k not in ("h", "centre")})
+    tracer(ref, ex, tailles, prediction, lignes, dossier / f"reference_{nom}{suffixe}.png",
+           cas.titre if args.N == N else f"{cas.titre} (N = {args.N})", n_ref, args.repetitions)
 
 
-def redessiner(nom, cas):
-    """Refait la figure depuis resultats/reference_{nom}.npz, sans recalcul."""
-    d = np.load(dossier / f"reference_{nom}.npz")
+def redessiner(nom, cas, n=N):
+    """Refait la figure depuis resultats/reference_{nom}[_N<n>].npz, sans recalcul."""
+    suffixe = suffixe_maillage(n)
+    d = np.load(dossier / f"reference_{nom}{suffixe}.npz")
     ref = {k: d[k] for k in ("T_eq", "E_T", "Q_T")} | {"E_Teq": float(d["E_Teq"])}
     ex = (d["E_exact"], d["sd_exact"], d["z_E"], d["z_sd"])
-    tailles = d["tailles"]
-    err = dict(zip(d["noms_erreurs"].tolist(), d["erreurs"]))
-    prediction = {k: p for k, p in zip(d["noms_erreurs"].tolist(), d["predictions"]) if not np.isnan(p).all()}
-    tracer(ref, ex, tailles, prediction, resume(err, prediction, tailles), dossier / f"reference_{nom}.png",
-           cas.titre, int(d["n_ref"]), d["erreurs"].shape[1])
-    print(f"  {dossier / f'reference_{nom}.png'} redessinée")
+    titre = cas.titre if n == N else f"{cas.titre} (N = {n})"
+    if "tailles" not in d.files:                                       # référence sans étude de convergence
+        tracer(ref, ex, None, None, None, dossier / f"reference_{nom}{suffixe}.png", titre, int(d["n_ref"]), 0)
+    else:
+        tailles = d["tailles"]
+        err = dict(zip(d["noms_erreurs"].tolist(), d["erreurs"]))
+        prediction = {k: p for k, p in zip(d["noms_erreurs"].tolist(), d["predictions"]) if not np.isnan(p).all()}
+        tracer(ref, ex, tailles, prediction, resume(err, prediction, tailles), dossier / f"reference_{nom}{suffixe}.png",
+               titre, int(d["n_ref"]), d["erreurs"].shape[1])
+    print(f"  {dossier / f'reference_{nom}{suffixe}.png'} redessinée")
 
 
 if __name__ == "__main__":
@@ -277,16 +302,21 @@ if __name__ == "__main__":
     p.add_argument("-R", "--repetitions", type=int, default=20, help="répétitions indépendantes (défaut 20)")
     p.add_argument("--paquet", type=int, default=None, help="log2 des paquets (défaut : 12 sur CPU, 14 sur GPU)")
     p.add_argument("--graine", type=int, default=20261209)
+    p.add_argument("--N", type=int, default=N, help=f"noeuds intérieurs (défaut {N}) ; N + 1 multiple de {M} conseillé")
+    p.add_argument("--sans-convergence", action="store_true",
+                   help="référence seule, sans l'étude de convergence du Monte Carlo (indépendante du maillage)")
     p.add_argument("--figure", action="store_true", help="refait seulement les figures depuis les .npz existants")
     args = p.parse_args()
     if args.figure:
         for nom, cas in CAS.items():
             if args.cas in (nom, "les_deux"):
-                redessiner(nom, cas)
+                redessiner(nom, cas, args.N)
         raise SystemExit
+    if avertir_maillage(args.N):
+        print(avertir_maillage(args.N))
     if args.paquet is None:
         args.paquet = 14 if jax.default_backend() == "gpu" else 12
-    assert 6 <= args.n_max < args.n_ref and args.paquet >= 6
+    assert args.paquet >= 6 and (args.sans_convergence or 6 <= args.n_max < args.n_ref)
     print(f"JAX {jax.__version__}, {appareil()}, float64")
     for i, (nom, cas) in enumerate(CAS.items()):
         if args.cas in (nom, "les_deux"):

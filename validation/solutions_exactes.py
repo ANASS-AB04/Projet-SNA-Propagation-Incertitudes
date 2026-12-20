@@ -7,10 +7,18 @@ conductivité, O(h) en source (source prise aux noeuds, docs/validation.md §3.1
     - le transitoire exact du cas source (k = 1) : série en sin(j pi x), u = u* + sum_j c_j exp(-j^2 pi^2 t) sin(j pi x) ;
     - le transitoire du cas conductivité : différences finies fines (N + 1 = 6 x 51, interfaces et noeuds de production
       sur des noeuds, ordre 2, erreur 36 fois plus petite qu'à N = 50), exactes en temps (chaleur/solveurs_jax.py).
+      Pour un autre maillage (N + 1 multiple de 3, par exemple 75 ou 102) : N + 1 fin = 6 (N + 1).
+
+Étude de maillage (main_modes.py) : continu(), une référence commune aux maillages N + 1 = 51, 75 et 102 (séries
+exactes en source ; en conductivité, différences finies à N + 1 = 2550 = ppcm(51, 75, 102) mailles, dont les noeuds
+contiennent ceux des trois maillages, exactes en temps par diagonalisation tridiagonale).
 """
 import numpy as np
+from scipy.linalg import eigh_tridiagonal, solveh_banded
 
 from chaleur.cas import CAS, M
+
+N_FIN = 2549                    # N + 1 = 2550 = ppcm(51, 75, 102) : noeuds des trois maillages, interfaces sur des noeuds
 
 
 def donnees_par_zone(cas, nus):
@@ -61,6 +69,18 @@ def T_equilibre_exact(k, f):
     return (-f / (6 * k) * (d**3 - g**3) + a / 2 * (d**2 - g**2) + b * (d - g)).sum(axis=1)
 
 
+def _serie_source(s, t):
+    """Coefficients c_j (n, J) et décroissances exp(-(j pi)^2 t) (len(t), J) de la série du cas source, et j."""
+    t_min = t[t > 0].min() if np.any(t > 0) else 1.0
+    J = int(min(4000, max(64, np.ceil(np.sqrt(42 / (np.pi**2 * t_min))))))
+    j = np.arange(1, J + 1)
+    bords = np.arange(M + 1) / M
+    fj = 2 / (j * np.pi) * (s[:, :, None] * (np.cos(np.pi * np.outer(bords[:-1], j))
+                                             - np.cos(np.pi * np.outer(bords[1:], j)))[None]).sum(axis=1)
+    cj = (j == 1) - fj / (j * np.pi)**2                                                       # (n, J)
+    return cj, np.exp(-np.outer(t, (j * np.pi)**2)), j
+
+
 def transitoire_source_exact(s, x, t):
     """u(x, t) exact pour k = 1, f = s_m sur la zone m, u0 = sin(pi x) : (n, len(t), len(x)).
 
@@ -69,24 +89,77 @@ def transitoire_source_exact(s, x, t):
     est tronquée quand exp(-(j pi)^2 t_min) < 1e-18 (au plus 4000 termes).
     """
     s, x, t = np.atleast_2d(s), np.asarray(x, dtype=float), np.asarray(t, dtype=float)
-    t_min = t[t > 0].min() if np.any(t > 0) else 1.0
-    J = int(min(4000, max(64, np.ceil(np.sqrt(42 / (np.pi**2 * t_min))))))
-    j = np.arange(1, J + 1)
-    bords = np.arange(M + 1) / M
-    fj = 2 / (j * np.pi) * (s[:, :, None] * (np.cos(np.pi * np.outer(bords[:-1], j))
-                                             - np.cos(np.pi * np.outer(bords[1:], j)))[None]).sum(axis=1)
-    cj = (j == 1) - fj / (j * np.pi)**2                                                       # (n, J)
+    cj, decroissance, j = _serie_source(s, t)
     u_eq = equilibre_exact(np.ones_like(s), s, x)                                             # (n, len(x))
-    decroissance = np.exp(-np.outer(t, (j * np.pi)**2))                                        # (len(t), J)
     U = u_eq[:, None, :] + np.einsum("nj,tj,xj->ntx", cj, decroissance, np.sin(np.pi * np.outer(x, j)))
     U[:, t == 0, :] = np.sin(np.pi * x)
     return U
 
 
-def transitoire_fin(cas, nus, t, facteur=6, paquet=64):
-    """Différences finies fines (N + 1 = 51 x facteur), exactes en temps, aux noeuds de production : (n, len(t), 50)."""
+def T_source_exact(s, t):
+    """T(t) = int_0^1 u(x, t) dx exact du cas source (k = 1) : (n, len(t)) ; int_0^1 sin(j pi x) dx = (1 - (-1)^j) / (j pi)."""
+    s, t = np.atleast_2d(s), np.asarray(t, dtype=float)
+    cj, decroissance, j = _serie_source(s, t)
+    T = T_equilibre_exact(np.ones_like(s), s)[:, None] + (cj * (1 - (-1.0)**j) / (j * np.pi)) @ decroissance.T
+    T[:, t == 0] = 2 / np.pi
+    return T
+
+
+def indices_noeuds(x, n_fin=N_FIN):
+    """Indices des points x parmi les n_fin noeuds intérieurs du maillage fin (ils doivent en faire partie)."""
+    i = np.rint(np.asarray(x, dtype=float) * (n_fin + 1)).astype(int)
+    assert np.allclose(i / (n_fin + 1), x, rtol=0, atol=1e-12), "points hors des noeuds du maillage fin"
+    return i - 1
+
+
+def trajectoires_fines(cas, nus, t, x, n_fin=N_FIN, marge=50.0):
+    """Transitoire par différences finies (n_fin noeuds intérieurs), exact en temps, aux points x (noeuds fins) :
+    U (n, len(t), len(x)), T(t) = h_f sum_i u_i sur tout le maillage (n, len(t)), et équilibres discrets u*_f aux
+    points x (n, len(x)) et T*_f (n,). Avec n_fin = N et x = les noeuds : le modèle discret lui-même.
+
+    A(nu) est tridiagonale symétrique définie négative, A = Q diag(lam) Q^T, et u(t) = u*_f + Q exp(lam t) Q^T (u0 - u*_f).
+    Seuls les modes lents comptent pour t >= t_min > 0 : ceux de lam_j t_min > -marge, les autres pèsent moins de
+    exp(-marge) (scipy.linalg.eigh_tridiagonal, sélection par valeurs). En t = 0, u = u0.
+    """
+    nus, t = np.atleast_2d(np.asarray(nus, dtype=float)), np.asarray(t, dtype=float)
+    pb = cas.probleme(n_fin)
+    idx = indices_noeuds(x, n_fin)
+    t_min = t[t > 0].min() if np.any(t > 0) else 1.0
+    U, T = np.empty((len(nus), len(t), len(idx))), np.empty((len(nus), len(t)))
+    U_eq, T_eq = np.empty((len(nus), len(idx))), np.empty(len(nus))
+    for i, nu in enumerate(nus):
+        A, b = pb.operateur(nu)
+        d, e = A.diagonal(), A.diagonal(1)
+        us = solveh_banded(np.vstack([np.append(0.0, -e), -d]), b)                 # -A u* = b
+        lam, Q = eigh_tridiagonal(d, e, select="v", select_range=(-marge / t_min, 0.0), lapack_driver="stemr")
+        E = np.exp(np.outer(t, lam)) * (Q.T @ (pb.u0 - us))                           # (len(t), modes)
+        U[i] = us[idx] + E @ Q[idx].T
+        T[i] = pb.h * (us.sum() + E @ Q.sum(axis=0))
+        U[i, t == 0], T[i, t == 0] = pb.u0[idx], pb.h * pb.u0.sum()
+        U_eq[i], T_eq[i] = us[idx], pb.h * us.sum()
+    return U, T, U_eq, T_eq
+
+
+def continu(nom, nus, t, x, n_fin=N_FIN):
+    """Problème continu aux points x et instants t : trajectoires (n, len(t), len(x)), équilibres (n, len(x)),
+    T(t) = int_0^1 u dx (n, len(t)), T* (n,), et la méthode. Équilibres exacts dans les deux cas ; transitoire par la
+    série exacte en source, par différences finies à n_fin noeuds (exactes en temps) en conductivité. x : noeuds d'un
+    maillage dont N + 1 divise n_fin + 1 (51, 75, 102 pour n_fin = 2549)."""
+    cas = CAS[nom]
+    k, f = donnees_par_zone(cas, nus)
+    u_eq, T_eq = equilibre_exact(k, f, x), T_equilibre_exact(k, f)
+    if nom == "source" and np.all(k == 1):
+        return transitoire_source_exact(f, x, t), u_eq, T_source_exact(f, t), T_eq, "série exacte"
+    U, T, _, _ = trajectoires_fines(cas, nus, t, x, n_fin)
+    return U, u_eq, T, T_eq, f"différences finies fines (N + 1 = {n_fin + 1}), exactes en temps"
+
+
+def transitoire_fin(cas, nus, t, facteur=6, paquet=64, N=50):
+    """Différences finies fines (N + 1 fin = (N + 1) x facteur), exactes en temps, aux noeuds du maillage à N noeuds
+    intérieurs (sous-ensemble des noeuds fins) : (n, len(t), N)."""
     from chaleur.solveurs_jax import ChaleurJAX                         # JAX seulement si on s'en sert
-    N_fin = 51 * facteur - 1
+    N_fin = (N + 1) * facteur - 1
+    assert (N_fin + 1) % M == 0, "maillage fin : interfaces sur des noeuds"
     U, _ = ChaleurJAX(cas.probleme(N=N_fin), t).trajectoires(nus, paquet=paquet)
     return U[:, :, facteur - 1::facteur]
 
@@ -99,5 +172,6 @@ def reference_continue(nom, nus, x, t):
     u_eq = equilibre_exact(k, f, x)
     if nom == "source" and np.all(k == 1):
         return transitoire_source_exact(f, x, t), u_eq, "série exacte"
-    assert np.allclose(x, np.arange(1, 51) / 51), "transitoire fin : noeuds de production attendus"
-    return transitoire_fin(cas, nus, t), u_eq, "différences finies fines (N + 1 = 306)"
+    n = len(x)
+    assert np.allclose(x, np.arange(1, n + 1) / (n + 1)), "transitoire fin : noeuds d'un maillage uniforme attendus"
+    return transitoire_fin(cas, nus, t, N=n), u_eq, f"différences finies fines (N + 1 = {6 * (n + 1)})"

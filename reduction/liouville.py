@@ -29,7 +29,7 @@ from scipy.linalg import expm
 from scipy.stats.qmc import Sobol
 
 from chaleur import metriques as met
-from chaleur.cas import CAS, M, temperature_moyenne
+from chaleur.cas import CAS, M, N, suffixe_maillage, temperature_moyenne
 from chaleur.monte_carlo import tirer
 from reduction.lineaire import POD
 from reduction.modeles import ModeleParametrique, RESULTATS
@@ -225,7 +225,7 @@ def inferer_operateurs(nus, Z, dZ, poids=None):
 
 
 def derivees_temps_pinn(modele, nus, t, paquet=64):
-    """u_theta et d_t u_theta du PINN transitoire aux noeuds de production : deux tableaux (n, len(t), N).
+    """u_theta et d_t u_theta du PINN transitoire aux noeuds modele.x : deux tableaux (n, len(t), N).
 
     Dérivée exacte par différentiation automatique en mode direct (jax.jvp sur PINN.u) ; t > 0 (entrée sqrt(t)).
     """
@@ -276,7 +276,7 @@ class InferenceOperateurs(DynamiqueAffine):
         self.modele, self.n_app = modele, n_app
         self.nus_app = tirer([cas.loi] * M, n_app, graine)
         self.pod = POD(modele.trajectoires(self.nus_app, t_pod), d_u)
-        self.z0 = self.pod.encoder(cas.probleme().u0)
+        self.z0 = self.pod.encoder(cas.probleme(len(modele.x)).u0)            # maillage du modèle
         s = np.arange(1, instants + 1) / instants
         self.t_app, self.poids_t = s**2, 2 * s / instants                  # t = s^2, int_0^1 . dt ≈ sum 2 s_j / n
         Z, dZ = self.donnees(self.nus_app)
@@ -375,10 +375,10 @@ class ErreursReference:
     - T* : écarts de E et de sigma, W1/sigma, W2/sigma, KS.
     """
 
-    def __init__(self, nom, dossier=RESULTATS):
-        f = Path(dossier) / f"reference_{nom}.npz"
+    def __init__(self, nom, dossier=RESULTATS, N=N):
+        f = Path(dossier) / f"reference_{nom}{suffixe_maillage(N)}.npz"
         if not f.exists():
-            raise FileNotFoundError(f"{f.name} : lancer d'abord python main_reference.py --cas {nom}")
+            raise FileNotFoundError(f"{f.name} : lancer d'abord python main_reference.py --cas {nom} --N {N}")
         d = np.load(f)
         self.nom, self.n, self.L = nom, int(d["n_ref"]), int(d["L"])
         self.t, self.x, self.h = d["t"], d["x"], 1 / (len(d["x"]) + 1)

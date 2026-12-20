@@ -7,30 +7,42 @@ Deux cas traités séparément, une seule donnée aléatoire à la fois, l'autre
     - source aléatoire       : nu = (s_1, ..., s_M), f = s_m sur la zone m, k = 1.
 
 Chaque tirage nu_i donne une trajectoire u(t; nu_i) : mu_t ≈ (1/n) sum_i delta_{u(t; nu_i)} (poids w_q = 1/n).
+
+    python main.py                   # maillage de production, N = 50 : resultats/monte_carlo_{cas}.npz
+    python main.py --N 74            # autre maillage : resultats/monte_carlo_{cas}_N74.npz (mêmes tirages de nu)
 """
+import argparse
 import time
 from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
 
-from chaleur.cas import CAS, M, temperature_moyenne
+from chaleur.cas import CAS, M, N, avertir_maillage, suffixe_maillage, temperature_moyenne
 from chaleur.solveurs import transitoire, stationnaire
 from chaleur.monte_carlo import tirer, monte_carlo, statistiques
 from chaleur.affichage import tracer
 
-# Paramètres (maillage N, zones M et lois : chaleur/cas.py)
+# Paramètres (zones M et lois : chaleur/cas.py)
 n_tirages, graine = 500, 2026
 t = np.linspace(0, 1, 51)                                      # instants de sortie
-dossier = Path(__file__).resolve().parent / "resultats"
 
-dossier.mkdir(exist_ok=True)
+p = argparse.ArgumentParser(description="Monte Carlo des deux cas (conductivité OU source aléatoire).")
+p.add_argument("--N", type=int, default=N, help=f"noeuds intérieurs (défaut {N}) ; N + 1 multiple de {M} conseillé")
+p.add_argument("--sortie", type=Path, default=Path(__file__).resolve().parent / "resultats",
+               help="dossier des résultats (défaut : resultats)")
+args = p.parse_args()
+dossier, suffixe = args.sortie, suffixe_maillage(args.N)
+if avertir_maillage(args.N):
+    print(avertir_maillage(args.N))
+
+dossier.mkdir(parents=True, exist_ok=True)
 for nom, cas in CAS.items():
     titre, loi = cas.titre, cas.loi
-    print(f"\n{titre}")
-    pb = cas.probleme()
+    print(f"\n{titre} (N = {args.N})")
+    pb = cas.probleme(args.N)
 
-    # Monte Carlo : une résolution déterministe par tirage de nu
+    # Monte Carlo : une résolution déterministe par tirage de nu (mêmes tirages pour tous les maillages)
     debut = time.perf_counter()
     nus = tirer([loi] * M, n_tirages, graine)
     U = monte_carlo(lambda nu: transitoire(pb, nu, t), nus)    # trajectoires (n_tirages, len(t), N)
@@ -44,6 +56,6 @@ for nom, cas in CAS.items():
     print(f"T(t_f = {t[-1]:g}) : moyenne = {moy:.4f} ± {ic:.4f} (IC 95 %), écart-type = {ect:.4f}")
     print(f"Équilibre T*  : moyenne = {moy_eq:.4f} ± {ic_eq:.4f} (IC 95 %), écart-type = {ect_eq:.4f}")
 
-    np.savez(dossier / f"monte_carlo_{nom}.npz", x=pb.x, t=t, nu=nus, u=U)   # pour la réduction (partie 2)
-    tracer(pb.x, t, U, T, T_eq, dossier / f"monte_carlo_{nom}.png", titre)
+    np.savez(dossier / f"monte_carlo_{nom}{suffixe}.npz", x=pb.x, t=t, nu=nus, u=U)   # pour la réduction (partie 2)
+    tracer(pb.x, t, U, T, T_eq, dossier / f"monte_carlo_{nom}{suffixe}.png", titre)
 plt.show()

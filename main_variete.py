@@ -6,6 +6,7 @@ les matériaux de test, borne a posteriori, Liouville réduite contre le Monte C
     python main_variete.py --cas conductivite --reentrainer     # réentraîne même si les .pkl existent
     python main_variete.py --cas conductivite --rapide          # essai de bout en bout, dans un dossier temporaire
     python main_variete.py --cas source --figure                # figure seule, depuis le .npz
+    python main_variete.py --cas source --N 74 --modes 6 --pertes complete   # autre maillage, correction sur 6 modes
 
 Prérequis : main.py (POD), main_reference.py (référence à 2^20 tirages) ; main_pinn.py pour la ligne PINN (facultative).
 Décodeur, perte et Galerkin : reduction/variete.py (vérifiés par validation/valid_variete.py) ; choix et calculs :
@@ -17,7 +18,9 @@ lignes :
     variété, perte l2 / énergie / complète   décodeur conditionné, Galerkin sur la variété
     PINN                            réseau u(x, t; nu) de main_pinn.py, sans plan latent (Liouville seulement)
 
-Écrit resultats/variete_{cas}_{perte}.pkl (décodeurs entraînés), variete_{cas}.npz et variete_{cas}.png.
+Écrit resultats/variete_{cas}_{perte}.pkl (décodeurs entraînés), variete_{cas}.npz et variete_{cas}.png ; suffixes
+_r<r> (correction sur les r premiers modes du complément, --modes) et _N<N> (maillage, --N : main.py --N et
+main_reference.py --N d'abord).
 """
 import argparse
 import tempfile
@@ -30,7 +33,7 @@ import matplotlib.pyplot as plt
 from chaleur.solveurs_jax import appareil                              # float64 de JAX : en premier
 import jax
 
-from chaleur.cas import CAS, M, temperature_moyenne
+from chaleur.cas import CAS, M, N, avertir_maillage, suffixe_maillage, temperature_moyenne
 from chaleur.monte_carlo import tirer
 from main_liouville_pinn import tableau
 from reduction.liouville import Caracteristiques, ErreursReference, GalerkinPOD, MateriauxLatents
@@ -56,7 +59,7 @@ NOMS = {"complet": "complet, caractéristiques", "pod": "POD (d_ν = 2) + Galerk
 
 
 def configuration(args, perte):
-    cfg = Config(perte=perte, n_app=args.n_app)
+    cfg = Config(perte=perte, n_app=args.n_app, modes=args.modes)
     if args.rapide:
         cfg.adam, cfg.lbfgs, cfg.suivi, cfg.n_temps, cfg.lot_lbfgs, cfg.n_app = 200, 20, 20, 20, 16, min(args.n_app, 40)
     if args.adam is not None:
@@ -66,10 +69,11 @@ def configuration(args, perte):
     return cfg
 
 
-def materiaux(nom, n_app, n_test):
+def materiaux(nom, n_app, n_test, n=N):
     """Apprentissage : les n_app premiers matériaux de main.py (au-delà de 400 : tirages neufs, graine 30 000) ;
-    test : les matériaux n° 400 à 400 + n_test - 1 de main.py, jamais vus par la POD ni par le réseau."""
-    d = np.load(RESULTATS / f"monte_carlo_{nom}.npz")
+    test : les matériaux n° 400 à 400 + n_test - 1 de main.py, jamais vus par la POD ni par le réseau. Les tirages de
+    main.py ne dépendent pas du maillage n."""
+    d = np.load(RESULTATS / f"monte_carlo_{nom}{suffixe_maillage(n)}.npz")
     app = d["nu"][:min(n_app, N_APP_MAIN)]
     if n_app > N_APP_MAIN:
         app = np.concatenate([app, tirer([CAS[nom].loi] * M, n_app - N_APP_MAIN, 30_000)])
@@ -85,6 +89,8 @@ def decodeurs(nom, args, sortie, suffixe, pod, app, suivi):
             v, cfg, d = charger(f)
             if not (np.allclose(d["ubar"], pod.ubar) and np.allclose(np.abs(d["V"]), np.abs(pod.modes[:, :2]))):
                 raise RuntimeError(f"{f.name} : POD différente de celle de main.py ; relancer avec --reentrainer")
+            if cfg.modes != args.modes:
+                raise RuntimeError(f"{f.name} : {cfg.modes} modes de correction, {args.modes} demandés")
             hist = d["historique"]
             print(f"  {perte:9s} : chargé ({f.name} : Adam {cfg.adam} + L-BFGS {cfg.lbfgs}, itération retenue "
                   f"{hist['meilleure_iteration']}, entraîné en {hist['duree']:.0f} s sur {d['appareil']})")
@@ -110,7 +116,7 @@ def erreurs(U, Us, V, Vs):
 
 def evaluer_test(nom, pod, pod2, pod3, plate, gals, nus, t, n_temps, n_s):
     """Projection et Galerkin sur les matériaux de test, perte complète, borne a posteriori et Céa."""
-    pb = CAS[nom].probleme()
+    pb = CAS[nom].probleme(len(pod.ubar))
     U, Us = trajectoires_exactes(pb, nus, t)
     test = Donnees(pb, nus, n_temps, plate.v.normaliser)
     p_pod = perte_jeu(plate.v, plate.v.theta, test, "complete")[0]
@@ -158,7 +164,8 @@ def tableau_test(lignes, p_pod, n):
 
 def propager(nom, mat, t, pod2, pod3, gals, pinn):
     car = Caracteristiques()
-    modeles = {"complet": ModeleComplet(nom), "pod": GalerkinPOD(pod2), "pod_nu": GalerkinPOD(pod3), **gals}
+    modeles = {"complet": ModeleComplet(nom, N=len(pod2.ubar)), "pod": GalerkinPOD(pod2), "pod_nu": GalerkinPOD(pod3),
+               **gals}
     if pinn is not None:
         modeles["pinn"] = pinn
     res = {k: car.propager(m, mat, t, NOMS[k]) for k, m in modeles.items()}
@@ -173,7 +180,7 @@ def propager(nom, mat, t, pod2, pod3, gals, pinn):
 def latents(nom, pod, pod3, gal, nus, t, choix):
     """Plan latent pour la figure : E(u(t)) exacte, Galerkin POD (nu entier) et Galerkin sur la variété, tous dans
     les coordonnées de la POD locale (un décodeur entraîné ailleurs garde ses modes, dont le signe peut différer)."""
-    pb = CAS[nom].probleme()
+    pb = CAS[nom].probleme(len(pod.ubar))
     nus = nus[choix]
     U, Us = trajectoires_exactes(pb, nus, t)
     Zv, Zvs = gal.trajectoires_latentes(nus, t), gal.equilibres_latents(nus)
@@ -269,8 +276,10 @@ def tracer(d, fichier, titre):
 
 
 def titre_figure(cas, d):
-    return (f"{cas.titre} — encodeur-décodeur conditionné par le matériau ($d_u = 2$) et Galerkin sur la variété ; "
-            f"Liouville contre le Monte Carlo à $2^{{20}}$ tirages")
+    maillage = f", $N = {d['N']}$" if d.get("N", N) != N else ""
+    modes = f", correction sur {d['modes']} modes" if d.get("modes", 0) else ""
+    return (f"{cas.titre}{maillage} — encodeur-décodeur conditionné par le matériau ($d_u = 2${modes}) et Galerkin sur "
+            f"la variété ; Liouville contre le Monte Carlo à $2^{{20}}$ tirages")
 
 
 if __name__ == "__main__":
@@ -280,6 +289,9 @@ if __name__ == "__main__":
     p.add_argument("--q", type=int, default=8, help="log2 du nombre de nœuds QMC (défaut 8 : 256 matériaux)")
     p.add_argument("--graine", type=int, default=0, help="graine du brouillage de Sobol")
     p.add_argument("--n-app", type=int, default=N_APP_MAIN, help="matériaux d'apprentissage du réseau (défaut 400)")
+    p.add_argument("--N", type=int, default=N, help=f"noeuds intérieurs (défaut {N}) ; N + 1 multiple de {M} conseillé")
+    p.add_argument("--modes", type=int, default=0,
+                   help="modes de correction r (les r premiers modes POD après le plan latent ; défaut 0 : tous)")
     p.add_argument("--adam", type=int, help="itérations d'Adam (défaut : Config)")
     p.add_argument("--lbfgs", type=int, help="itérations de L-BFGS (défaut : Config)")
     p.add_argument("--reentrainer", action="store_true", help="réentraîne même si les .pkl existent")
@@ -292,7 +304,8 @@ if __name__ == "__main__":
     nom, cas = args.cas, CAS[args.cas]
     sortie = args.sortie or (Path(tempfile.mkdtemp(prefix="variete_rapide_")) if args.rapide else RESULTATS)
     sortie.mkdir(parents=True, exist_ok=True)
-    suffixe = ("_rapide" if args.rapide else "") + (f"_app{args.n_app}" if args.n_app != N_APP_MAIN else "")
+    suffixe = (("_rapide" if args.rapide else "") + (f"_app{args.n_app}" if args.n_app != N_APP_MAIN else "")
+               + (f"_r{args.modes}" if args.modes else "") + suffixe_maillage(args.N))
     f_npz, f_png = sortie / f"variete_{nom}{suffixe}.npz", sortie / f"variete_{nom}{suffixe}.png"
     if args.figure:
         d = np.load(f_npz, allow_pickle=True)["d"].item()
@@ -300,22 +313,25 @@ if __name__ == "__main__":
         print(f"{f_png} redessinée")
         raise SystemExit
     debut = time.perf_counter()
-    print(f"{cas.titre} — {appareil()} ; sorties : {sortie}")
+    print(f"{cas.titre} (N = {args.N}) — {appareil()} ; sorties : {sortie}")
+    if avertir_maillage(args.N):
+        print(avertir_maillage(args.N))
     n_test, n_suivi, n_s = (10, 8, 200) if args.rapide else (100, 64, 2000)
     q = min(args.q, 4) if args.rapide else args.q
-    pb = cas.probleme()
+    pb = cas.probleme(args.N)
     normaliser = loi_jax(cas)[1]
 
     # Données : trajectoires exactes du modèle complet (apprentissage, suivi), POD de main.py
     cfg0 = configuration(args, PERTES[0])
-    nus_app, nus_test = materiaux(nom, cfg0.n_app, n_test)
+    nus_app, nus_test = materiaux(nom, cfg0.n_app, n_test, args.N)
     app = Donnees(pb, nus_app, cfg0.n_temps, normaliser)
     suivi = Donnees(pb, tirer([cas.loi] * M, n_suivi, 20_000 + cfg0.graine), cfg0.n_temps, normaliser)
-    pod2 = ModelePOD(nom, d_u=2, d_nu=2)
+    pod2 = ModelePOD(nom, d_u=2, d_nu=2, N=args.N)
     pod = pod2.rom.pod
     print(f"Apprentissage : {len(nus_app)} matériaux x {app.X.shape[1]} clichés exacts (t = s^2, plus l'équilibre) ; "
           f"suivi : {len(suivi)} matériaux à part ; test : {len(nus_test)} matériaux de main.py ; "
-          f"réseau {cfg0.largeur} x {cfg0.profondeur}, Adam {cfg0.adam} + L-BFGS {cfg0.lbfgs}")
+          f"réseau {cfg0.largeur} x {cfg0.profondeur}, Adam {cfg0.adam} + L-BFGS {cfg0.lbfgs} ; correction sur "
+          f"{cfg0.modes or len(pod.ubar) - 2} modes")
 
     # Décodeurs : entraînés ou chargés
     print("\nDécodeurs conditionnés D(z; nu) = ubar + V z + Vb N(z, p(nu)) :")
@@ -323,10 +339,10 @@ if __name__ == "__main__":
     if args.entrainer_seulement:
         print(f"\nDécodeurs enregistrés dans {sortie} ({time.perf_counter() - debut:.0f} s)")
         raise SystemExit
-    err = ErreursReference(nom)
+    err = ErreursReference(nom, N=args.N)
     t = err.t                                                           # instants de la référence (51, de 0 à 1)
     gals = {f"variete_{perte}": GalerkinVariete(v, perte) for perte, (v, _, _) in reseaux.items()}
-    pod3 = ModelePOD(nom, d_u=2, d_nu=3)                                # même POD, matériau entier
+    pod3 = ModelePOD(nom, d_u=2, d_nu=3, N=args.N)                      # même POD, matériau entier
     v_plate = VarieteConditionnee.depuis_pod(pod, nom, app.X)
     v_plate.theta = v_plate.init(jax.random.PRNGKey(0))                 # N = 0 : POD, matériau entier
     plate = GalerkinVariete(v_plate, "plate")
@@ -338,7 +354,7 @@ if __name__ == "__main__":
     # Liouville réduite par les caractéristiques, contre la référence
     mat = MateriauxLatents.qmc(cas, q, args.graine)
     fichiers_pinn = [RESULTATS / f"pinn_{nom}_{pb_}.pkl" for pb_ in ("transitoire", "stationnaire")]
-    pinn = ModelePINN(nom) if all(f.exists() for f in fichiers_pinn) else None
+    pinn = ModelePINN(nom, N=args.N) if all(f.exists() for f in fichiers_pinn) else None
     print(f"\nLiouville réduite : {mat.nom}, caractéristiques ; référence : {err.n} tirages"
           + ("" if pinn else " ; PINN absent (main_pinn.py) : ligne omise"))
     res, diag = propager(nom, mat, t, pod2, pod3, gals, pinn)
@@ -358,7 +374,7 @@ if __name__ == "__main__":
     choix = np.unique(np.r_[np.arange(5), np.argmax(lignes["pod"]["galerkin"]["traj"].max(axis=1))])
     k_lat = "variete_complete" if "variete_complete" in gals else next(iter(gals))
     cles = list(res)
-    d = dict(t=t, q=q, graine=args.graine, n_test=len(nus_test), cles=cles, noms=noms,
+    d = dict(t=t, q=q, graine=args.graine, n_test=len(nus_test), cles=cles, noms=noms, N=args.N, modes=args.modes,
              durees={k: res[k].duree for k in cles}, E_T={k: res[k].E_T for k in cles},
              sd_T={k: res[k].sd_T for k in cles}, Q_Teq={k: res[k].Q_Teq for k in cles},
              erreurs={k: err(res[k]) for k in cles}, appariees=appariees, diagnostics=diag,

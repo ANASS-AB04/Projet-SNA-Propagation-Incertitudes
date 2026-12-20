@@ -431,7 +431,7 @@ class GalerkinVariete(DynamiqueLatente):
 
     def __init__(self, v, nom="", rtol=1e-10, atol=1e-12):
         self.v, self.etiquette, self.rtol, self.atol = v, nom, rtol, atol
-        self.pb = CAS[v.nom].probleme()
+        self.pb = CAS[v.nom].probleme(len(v.ubar))                                  # maillage du décodeur
         self.affine = decomposition_affine(self.pb)
         self.z0 = v.encoder(self.pb.u0)
         par_materiau = (None, 0, 0, 0, 0)

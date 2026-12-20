@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from chaleur.cas import CAS, M
+from chaleur.cas import CAS, M, N, suffixe_maillage
 from reduction.lineaire import POD, SousEspaceActif, GalerkinLineaire
 
 RESULTATS = Path(__file__).resolve().parents[1] / "resultats"
@@ -42,12 +42,16 @@ class ModeleParametrique(ABC):
 
 
 class ModelePOD(ModeleParametrique):
-    """Galerkin linéaire POD + sous-espace actif, évalué en lot par sa décomposition affine."""
+    """Galerkin linéaire POD + sous-espace actif, évalué en lot par sa décomposition affine. N : maillage (clichés de
+    main.py --N N, resultats/monte_carlo_{nom}[_N<N>].npz)."""
 
-    def __init__(self, nom, d_u=2, d_nu=2, n_app=400, dossier=RESULTATS):
+    def __init__(self, nom, d_u=2, d_nu=2, n_app=400, dossier=RESULTATS, N=N):
         cas = CAS[nom]
-        pb = cas.probleme()
-        d = np.load(Path(dossier) / f"monte_carlo_{nom}.npz")
+        pb = cas.probleme(N)
+        f = Path(dossier) / f"monte_carlo_{nom}{suffixe_maillage(N)}.npz"
+        if not f.exists():
+            raise FileNotFoundError(f"{f.name} : lancer d'abord python main.py --N {N}")
+        d = np.load(f)
         assert np.allclose(pb.x, d["x"]), "maillage différent de celui de main.py"
         U, nus = d["u"][:n_app], d["nu"][:n_app]
         self.nom, self.d_u, self.d_nu = nom, d_u, d_nu
@@ -103,14 +107,14 @@ class ModelePOD(ModeleParametrique):
 class ModelePINN(ModeleParametrique):
     """Les deux PINN d'un cas (transitoire et stationnaire), évalués aux noeuds de production."""
 
-    def __init__(self, nom, dossier=RESULTATS):
+    def __init__(self, nom, dossier=RESULTATS, N=N):
         from reduction.pinn import charger                              # JAX seulement si on s'en sert
         fichiers = [Path(dossier) / f"pinn_{nom}_{p}.pkl" for p in ("transitoire", "stationnaire")]
         manquants = [f.name for f in fichiers if not f.exists()]
         if manquants:
             raise FileNotFoundError(f"{', '.join(manquants)} : lancer d'abord python main_pinn.py --cas {nom}")
         (self.tr, self.p_tr, self.info_tr), (self.st, self.p_st, self.info_st) = (charger(f) for f in fichiers)
-        self.nom, self.x = nom, CAS[nom].probleme().x
+        self.nom, self.x = nom, CAS[nom].probleme(N).x                  # réseau continu en x : tout maillage
 
     def __str__(self):
         c = self.tr.cfg
@@ -129,8 +133,8 @@ class ModeleComplet(ModeleParametrique):
     Sert de plancher aux propagations (erreur de quadrature seule). JAX importé à la demande.
     """
 
-    def __init__(self, nom, paquet=256):
-        self.nom, self.pb, self.paquet = nom, CAS[nom].probleme(), paquet
+    def __init__(self, nom, paquet=256, N=N):
+        self.nom, self.pb, self.paquet = nom, CAS[nom].probleme(N), paquet
         self._solveurs = {}                                             # un ChaleurJAX par grille en temps
 
     def __str__(self):
