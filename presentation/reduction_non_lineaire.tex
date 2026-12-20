@@ -1,0 +1,329 @@
+% Présentation : encodeur-décodeur non linéaire conditionné par le matériau et Galerkin sur la variété (partie 2, étape 2)
+% Compilation : cd presentation && pdflatex reduction_non_lineaire.tex && pdflatex reduction_non_lineaire.tex
+% Figures : JAX_PLATFORMS=cpu python3 presentation/figures_variete.py (après main_variete.py)
+% Explications détaillées, diapositive par diapositive : docs/reduction_non_lineaire_explications.md
+\documentclass[aspectratio=169, 11pt]{beamer}
+\usetheme[progressbar=frametitle, numbering=fraction, sectionpage=none]{metropolis}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\graphicspath{{figures/}}
+
+\definecolor{bleu}{HTML}{1F4E79}
+\definecolor{rouge}{HTML}{B22222}
+\definecolor{vert}{HTML}{00B894}
+\setbeamercolor{alerted text}{fg=rouge}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\ubar}{\bar u}
+\newcommand{\Vb}{\bar V}
+\newcommand{\nE}[1]{\lVert #1 \rVert_E}
+\newcommand{\cit}[1]{{\footnotesize\textcolor{gray}{[#1]}}}   % citation dans le texte
+
+\title{Encodeur-décodeur non linéaire et Galerkin sur la variété}
+\subtitle{Partie 2, étape 2 : un décodeur conditionné par le matériau, à $d_u = 2$}
+\author{Anass Aboufadel}
+\date{Décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Notations}
+  \footnotesize\renewcommand{\arraystretch}{1.1}
+  \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.42\textwidth}
+      \textbf{Modèle complet}\par\smallskip
+      \begin{tabularx}{\linewidth}{@{}l@{\hspace{0.7em}}Y@{}}
+        $u \in \R^{50}$ & état aux nœuds intérieurs de $]0, 1[$, pas $h = 1/51$ \\
+        $\nu \in \R^3$ & matériau : $k_m$ ou $s_m$ sur la zone $m$ \\
+        $p(\nu)$ & $\log k$ ou $s$, centré réduit \\
+        $f_\nu$ & $\dot u = f_\nu(u) = A(\nu)\,u + b(\nu)$, $A$ symétrique définie négative \\
+        $u^*_\nu$ & équilibre : $f_\nu(u^*_\nu) = 0$ \\
+        $T$ & $h\sum_i u_i = \langle 1, u\rangle_h$ (température moyenne) \\
+        $\langle u, v\rangle_h$ & $h\,u^\top v$ \\
+        $\nE{v}^2$ & $\langle v, -Av\rangle_h \approx \int k\,v_x^2$ (énergie) \\
+        $\|r\|_{E^*}^2$ & $\langle r, (-A)^{-1} r\rangle_h$ (norme duale) \\
+      \end{tabularx}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \textbf{Réduit : encodeur-décodeur et Galerkin}\par\smallskip
+      \begin{tabularx}{\linewidth}{@{}l@{\hspace{0.7em}}Y@{}}
+        $\ubar, V, \Vb$ & moyenne des clichés, modes POD 1--2, modes 3--50 \\
+        $z = E(u)$ & $V^\top(u - \ubar) \in \R^2$ (encodeur) \\
+        $D(z;\nu)$ & $\ubar + Vz + \Vb\,N_\theta\big(z, p(\nu)\big)$ (décodeur) \\
+        $\mathcal M_\nu$ & $\{D(z;\nu) : z \in \R^2\}$ (variété) \\
+        $J$ & $\partial_z D = V + \Vb\,\partial_z N_\theta$ : base du plan tangent à $\mathcal M_\nu$ \\
+        $J^+$ & $(J^\top J)^{-1} J^\top$ (pseudo-inverse, $J^+ J = I$) \\
+        $\Pi$ & $J J^+$ : projection orthogonale sur $\operatorname{Im} J$ \\
+        $G$ & $h\,J^\top J$ (métrique induite sur $z$) \\
+        $g(z, \nu)$ & $J^+ f_\nu\big(D(z;\nu)\big)$ ; Galerkin : $\dot z = g$ ; $g(z^*, \nu) = 0$ \\
+        $e, r$ & erreur $u - D(z(t))$, résidu $(I - \Pi)\, f_\nu\big(D(z)\big)$ \\
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Le décodeur : la POD corrigée, conditionnée par le matériau}
+  \vspace{-0.6em}
+  \[
+    z = E(u) = V^\top(u - \ubar), \qquad
+    D(z; \nu) = \ubar + V z + \Vb\, N_\theta\big(z, p(\nu)\big)
+  \]
+  \vspace{-0.6em}
+  \centering
+  \begin{tikzpicture}[scale=0.66, transform shape,
+      boite/.style={draw=bleu, rounded corners, fill=bleu!8, minimum height=2.1em, inner sep=4pt, align=center},
+      reseau/.style={draw=vert!60!black, rounded corners, fill=vert!12, minimum height=2.1em, inner sep=4pt,
+        align=center},
+      fl/.style={-{Stealth[length=2.3mm]}, thick, bleu}, lab/.style={font=\footnotesize, text=rouge}]
+    \node[boite] (u) {$u \in \R^{50}$};
+    \node[boite, right=2.0cm of u] (z) {$z \in \R^{2}$};
+    \node[boite, below=0.35cm of u] (nu) {$\nu \in \R^{3}$};
+    \node[boite, below=0.35cm of z] (p) {$p(\nu) \in \R^{3}$};
+    \node[reseau, right=1.2cm of $(z.east)!0.5!(p.east)$] (N) {$N_\theta$ : perceptron, tanh\\
+      $5 \to 64 \to 64 \to 64 \to 48$};
+    \node[boite, right=1.9cm of N] (D) {$\ubar + Vz + \Vb q$};
+    \draw[fl] (u) -- node[above, font=\footnotesize]{$E$} node[below, lab]{$V^\top(u - \ubar)$} (z);
+    \draw[fl] (nu) -- (p);
+    \draw[fl] (z.east) -- (N.west |- z.east);
+    \draw[fl] (p.east) -- (N.west |- p.east);
+    \draw[fl] (N) -- node[above, font=\footnotesize]{$q \in \R^{48}$} (D);
+    \draw[fl] (z.north) to[out=25, in=155] node[above, font=\footnotesize]{$Vz$} (D.north);
+  \end{tikzpicture}
+  \raggedright
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\footnotesize
+        \item $E(D(z;\nu)) = z$ ($V^\top \Vb = 0$) : plan latent et $z_0 = E(u_0)$ \alert{communs} à tous les
+          matériaux.
+        \item $J^\top J = I + \partial_z N^\top \partial_z N \succeq I$ : immersion partout.
+        \item $\nu$ entier, fixe en temps \cit{Iollo}. Petites échelles asservies aux grandes
+          \cit{Marion \& Temam, 1989} ; PROM-ANN, sans $\nu$ \cit{Barnett, Farhat \& Maday, 2023}.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{itemize}\footnotesize
+        \item Initialisation : dernière couche à zéro, donc $N \equiv 0$ et le décodeur est exactement la POD au
+          départ ; autres couches tirées au hasard \cit{Glorot \& Bengio, 2010}.
+        \item tanh : dérivable à tout ordre (Galerkin, Newton et BDF en ont besoin) et bornée (la correction reste
+          bornée hors des données).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Galerkin sur la variété}
+  \vspace{-0.4em}
+  \[ \dot z = g(z, \nu) = J^+ f_\nu\big(D(z;\nu)\big), \qquad J^+ = (J^\top J)^{-1} J^\top, \qquad
+     f_\nu(u) = A(\nu)\,u + b(\nu) \]
+  \begin{itemize}\small
+    \item $J\dot z$ est la projection orthogonale de la vitesse du complet sur le plan tangent :
+      $\dot z = \arg\min \|J\dot z - f\|$ \cit{Lee \& Carlberg, 2020}.
+    \item $N \equiv 0$ : $\dot z = V^\top A V z + V^\top(A\ubar + b)$, la Galerkin POD \cit{Benner et al., 2015}.
+    \item En ligne : tous les matériaux dans une seule EDO (BDF, jacobienne par blocs $2 \times 2$) ; Newton pour les
+      équilibres $z^*$.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Pourquoi c'est cohérent (1) : flot de gradient et lemme de Céa}
+  \begin{itemize}
+    \item La chaleur descend une énergie : $f_\nu = -\nabla\Psi_\nu$, \quad
+      $\Psi_\nu(u) = \tfrac12\nE{u - u^*_\nu}^2 + \text{cste}$.
+    \item La Galerkin descend la même énergie, le long de la variété :
+      \[ \tfrac{d}{dt}\Psi_\nu\big(D(z(t))\big) = -\|J\dot z\|_h^2 \le 0 \]
+      Stable par construction. \alert{Une dynamique latente apprise ne le garantit pas.}
+    \item L'équilibre $z^*$ est un point critique de $\nE{D(z;\nu) - u^*_\nu}$ : au minimum global, $D(z^*)$ est la
+      meilleure approximation de $u^*_\nu$ sur la variété \cit{Céa, 1964}.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Pourquoi c'est cohérent (2) : une borne a posteriori calculable}
+  Erreur $e = u - D(z(t))$, résidu $r = (I - \Pi)\,f_\nu(D(z))$ : \ $\dot e = A e + r$, donc
+  \[ \boxed{\ \|e(t)\|_h^2 + \int_0^t \nE{e}^2\,ds \;\le\; \|e(0)\|_h^2 + \int_0^t \|r\|_{E^*}^2\,ds\ } \]
+  \begin{itemize}
+    \item Ne demande que $z(t)$, $A$ et $b$ : un \alert{certificat par matériau} \cit{Grepl \& Patera, 2005}.
+    \item $r = 0$ : les variables latentes prédisent leur propre évolution, l'hypothèse essentielle \cit{Iollo}.
+    \item La perte d'entraînement est cette borne.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Données et fonctionnelle de perte}
+  \small
+  \textbf{Données} : trajectoires exactes $u(t) = u^* + Q\,e^{\Lambda t} Q^\top(u_0 - u^*)$ ($A = Q\Lambda Q^\top$)
+  aux instants $t_j = (j/100)^2$, plus l'équilibre. 400 matériaux d'apprentissage (ceux de la POD), 64 de suivi, 100
+  de test.
+  \par\smallskip\centering
+  \resizebox{0.97\textwidth}{!}{$\displaystyle
+    L(\theta) = E_\nu\Big[\int_0^1 \big(\underbrace{\nE{u - D_\theta(\hat z)}^2}_{(a)} +
+    \underbrace{\|(I - \Pi_\theta) f_\nu(D_\theta(\hat z))\|_{E^*}^2}_{(b)}\big)\,dt +
+    \underbrace{\nE{u^* - D_\theta(E u^*)}^2}_{(c)} + \underbrace{\|u_0 - D_\theta(z_0)\|_h^2}_{(d)}\Big],
+    \quad \hat z = E(u)$}
+  \par\smallskip\raggedright
+  \begin{itemize}\footnotesize
+    \item (a) En énergie, pas en $L^2$ : $f = AD + b$ contient $u_{xx}$, et une oscillation à l'échelle de la maille
+      y est amplifiée par $4k/h^2 \approx 10^4$. Galerkin est optimale dans cette norme.
+    \item (b) Résidu de la borne sur la solution projetée : pas d'EDO dans la boucle. Terme de fermeture
+      \cit{Kunisch \& Volkwein, 2001 ; Champion et al., 2019}.
+    \item (c) Équilibre, pour $T^*$ ; (d) le terme $\|e(0)\|_h^2$ de la borne. Tous les poids valent 1 (unités de la
+      borne).
+    \item Trois pertes : « $L^2$ » ((a), (c), (d) en $L^2$, sans (b) : \cit{Lee \& Carlberg, 2020}),
+      « énergie » (sans (b)), « complète ».
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Entraînement}
+  \begin{columns}[T]
+    \begin{column}{0.4\textwidth}
+      \begin{itemize}\footnotesize
+        \item JAX en float64 ($A$ en $1/h^2$) ; $J$ par différentiation automatique directe.
+        \item Lots sans biais : 32 matériaux $\times$ (état initial, équilibre, 62 instants tirés), repondérés.
+        \item Adam \cit{Kingma \& Ba, 2015}, pas de $10^{-3}$ à $10^{-5}$, 20\,000 itérations ; puis L-BFGS
+          \cit{Liu \& Nocedal, 1989}, 2000 itérations sur un lot fixe de $128 \times 64$ clichés.
+        \item Paramètres retenus : plus petite perte sur les 64 matériaux de suivi.
+        \item PlaFRIM, un nœud de 24 cœurs par cas : 4.5, 5.5 et 12 min.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\textwidth]{nl_apprentissage}
+      {\footnotesize Perte complète de suivi divisée par 860 (conductivité) et 14\,000 (source). Elle baisse encore à
+      la dernière itération : \alert{pas convergé}.\par}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Validation : tests élémentaires}
+  \noindent{\small But : vérifier que le code fait exactement ce que disent les formules, sur des cas dont la réponse est
+  connue.\par}
+  \vspace{0.4em}
+  \centering\footnotesize\setlength{\tabcolsep}{5pt}
+  \begin{tabular}{clr}
+    \toprule
+    & Test (\texttt{valid\_variete.py}, deux cas, 70 s) & Écart \\
+    \midrule
+    1 & trajectoires exactes (diagonalisation) / solveur JAX & $2\cdot10^{-13}$ \\
+    2 & $N \equiv 0$ : champ, trajectoires, équilibres = ceux de la Galerkin POD &
+      $10^{-14}$ ; $10^{-10}$ ; $2\cdot10^{-14}$ \\
+      & pertes / calcul numpy indépendant ; estimateur par lots sans biais & $3\cdot10^{-13}$ ;
+      $\le 2.2\,\sigma$ \\
+    3 & réseau aléatoire : $E \circ D = \mathrm{id}$ ; jacobienne / différences finies & $10^{-15}$ ; $10^{-9}$ \\
+      & $\lambda_{\min}(J^\top J) \ge 1$ ; $J^\top(f - Jg) = 0$ ; $\Psi_\nu(D(z(t)))$ décroissante &
+      1.000000 ; $3\cdot10^{-16}$ ; oui \\
+    4 & équilibres : $|g(z^*)|$ ; $\max \operatorname{Re}\lambda(\partial_z g(z^*))$ & $10^{-13}$ ; $-7.0$ / $-9.9$ \\
+    5 & décodeurs entraînés : borne vraie, Céa (100 matériaux de test) & 6 décodeurs sur 6 \\
+    6 & perte de test / perte de la POD & $8\cdot10^{-5}$ à $3\cdot10^{-3}$ \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{100 matériaux de test : erreur de la Galerkin}
+  \centering\includegraphics[width=0.78\textwidth]{nl_erreur_t}
+  \raggedright
+  \begin{itemize}\footnotesize
+    \item Perte complète : $3.3\cdot10^{-4}$ / $2.0\cdot10^{-2}$ (moy. / max) en conductivité,
+      $3.4\cdot10^{-5}$ / $2.4\cdot10^{-4}$ en source, contre $2.2\cdot10^{-2}$ / $2.2\cdot10^{-1}$ et
+      $1.2\cdot10^{-2}$ / $4.5\cdot10^{-2}$ pour le réduit linéaire (POD, $d_\nu = 2$).
+      Erreur moyenne \alert{divisée par 68 et 330}, $|\Delta T^*|$ par 200 et 600.
+    \item La variété plate ($N \equiv 0$, $\nu$ entier) fait comme le réduit linéaire : le gain vient du décodeur.
+    \item Fermeture : Galerkin / projection = 1.08 et 1.01 avec la perte complète (1.25 et 1.03 avec la perte $L^2$).
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Plan latent et matériau le plus difficile (conductivité)}
+  \centering\includegraphics[width=0.9\textwidth]{nl_pire}
+  \raggedright
+  \begin{itemize}\footnotesize
+    \item Même plan latent que la POD, même $z_0$ : les trajectoires se comparent directement.
+    \item n° 429, dans la queue de la loi (zone centrale peu conductrice : pic au centre, coudes aux interfaces) :
+      22\,\% $\to$ 2.0\,\%. Projection sur la variété : 1.9\,\%, donc une limite de représentation, pas de
+      fermeture. Le suivant est à 0.62\,\%.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Borne a posteriori et lemme de Céa sur le test}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\textwidth]{nl_borne}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{itemize}\footnotesize
+        \item Vraie pour chaque matériau de test, à chaque instant, pour les 6 décodeurs.
+        \item Efficacité (borne / erreur, $t = 1$) : 1.6 en moyenne (conductivité), 1.5 (source) ; 4.9 au pire.
+        \item POD : $\approx 1$, car l'erreur est asservie au résidu, $e \approx (-A)^{-1} r$ (égalité de Young).
+        \item Céa : $\nE{D(z^*) - u^*} \le \nE{D(E u^*) - u^*}$ pour 100 matériaux sur 100.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Bilan et suite}
+  \textbf{Bilan}
+  \begin{itemize}\small
+    \item À $d_u = 2$ : encodeur = la POD, décodeur non linéaire = \alert{correction de la POD conditionnée par
+      $\nu$}.
+    \item La Galerkin sur la variété est cohérente : flot de gradient, Céa, borne a posteriori vraie et fine
+      (efficacité $\le 5$).
+    \item Erreur moyenne de la Galerkin divisée par 68 et 330 sur les 100 matériaux de test.
+  \end{itemize}
+  \textbf{Limites et suite}
+  \begin{enumerate}\small
+    \item Intrusif ($A$, $b$), comme la Galerkin POD ; 4 à 7 s pour 256 matériaux.
+    \item Entraînement non convergé, matériau n° 429 : plus d'itérations et de matériaux dans les queues.
+    \item Version non intrusive : même décodeur, entraîné sur le PINN, dynamique latente apprise.
+  \end{enumerate}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Références}
+  \tiny\setlength{\parskip}{3pt}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Barnett, Farhat \& Maday, 2023]} J. Barnett, C. Farhat, Y. Maday, Neural-network-augmented
+      projection-based model order reduction for mitigating the Kolmogorov barrier to reducibility,
+      \emph{J. Comput. Phys.} 492:112420.\par
+      \textcolor{gray}{[Benner et al., 2015]} P. Benner, S. Gugercin, K. Willcox, A survey of projection-based model
+      reduction methods for parametric dynamical systems, \emph{SIAM Review} 57(4):483--531.\par
+      \textcolor{gray}{[Céa, 1964]} J. Céa, Approximation variationnelle des problèmes aux limites,
+      \emph{Ann. Inst. Fourier} 14(2):345--444.\par
+      \textcolor{gray}{[Champion et al., 2019]} K. Champion, B. Lusch, J. N. Kutz, S. L. Brunton, Data-driven discovery
+      of coordinates and governing equations, \emph{PNAS} 116(45):22445--22451.\par
+      \textcolor{gray}{[Glorot \& Bengio, 2010]} X. Glorot, Y. Bengio, Understanding the difficulty of training deep
+      feedforward neural networks, \emph{AISTATS}.\par
+      \textcolor{gray}{[Grepl \& Patera, 2005]} M. A. Grepl, A. T. Patera, A posteriori error bounds for reduced-basis
+      approximations of parametrized parabolic partial differential equations, \emph{ESAIM: M2AN} 39(1):157--181.\par
+    \end{column}
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Iollo]} A. Iollo, \emph{Réduction d'incertitude par l'équation de Liouville}, support de
+      cours.\par
+      \textcolor{gray}{[Kingma \& Ba, 2015]} D. P. Kingma, J. Ba, Adam: a method for stochastic optimization,
+      \emph{ICLR}.\par
+      \textcolor{gray}{[Kunisch \& Volkwein, 2001]} K. Kunisch, S. Volkwein, Galerkin proper orthogonal decomposition
+      methods for parabolic problems, \emph{Numer. Math.} 90(1):117--148.\par
+      \textcolor{gray}{[Lee \& Carlberg, 2020]} K. Lee, K. Carlberg, Model reduction of dynamical systems on nonlinear
+      manifolds using deep convolutional autoencoders, \emph{J. Comput. Phys.} 404:108973.\par
+      \textcolor{gray}{[Liu \& Nocedal, 1989]} D. C. Liu, J. Nocedal, On the limited memory BFGS method for large scale
+      optimization, \emph{Math. Program.} 45:503--528.\par
+      \textcolor{gray}{[Marion \& Temam, 1989]} M. Marion, R. Temam, Nonlinear Galerkin methods,
+      \emph{SIAM J. Numer. Anal.} 26(5):1139--1157.\par
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

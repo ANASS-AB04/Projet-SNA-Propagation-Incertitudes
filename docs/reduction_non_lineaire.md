@@ -5,7 +5,9 @@
 Cette note explique quel encodeur-décodeur non linéaire on a choisi et pourquoi, comment on l'entraîne (données,
 perte), pourquoi la projection de Galerkin dans l'espace latent est cohérente, et ce que cela donne contre la POD et
 le PINN. Le code est dans [`reduction/variete.py`](../reduction/variete.py), [`main_variete.py`](../main_variete.py)
-et [`validation/valid_variete.py`](../validation/valid_variete.py).
+et [`validation/valid_variete.py`](../validation/valid_variete.py). La présentation associée est
+[`presentation/reduction_non_lineaire.pdf`](../presentation/reduction_non_lineaire.pdf) ; chaque diapositive est
+expliquée en détail, calculs compris, dans [`reduction_non_lineaire_explications.md`](reduction_non_lineaire_explications.md).
 
 ---
 
@@ -194,7 +196,8 @@ les 400 matériaux.
 **Trois pertes**, pour séparer l'effet de la norme de celui du résidu sur l'erreur de la Galerkin (et pas seulement
 sur la reconstruction) :
 - `l2` : (a), (c), (d) en norme $L^2$, sans (b). C'est la perte de [Lee & Carlberg, 2020] ;
-- `energie` : (a), (c), (d) en norme d'énergie, sans (b) ;
+- `energie` : (a) et (c) en norme d'énergie, (d) en norme $L^2$ (c'est le terme $\lVert e(0)\rVert_h^2$ de la borne),
+  sans (b) ;
 - `complete` : tous les termes.
 
 ## 6. Entraînement
@@ -223,7 +226,7 @@ Chaque test compare à une valeur connue et s'arrête sur une assertion s'il sor
 | 1. Trajectoires exactes | diagonalisation de $A(\nu)$ contre `ChaleurJAX` (exponentielle de Padé), relatif | 2e-13 / 1e-13 |
 | 2. Réseau nul ($N \equiv 0$) | décodeur = POD ; champ, trajectoires (BDF, rtol 1e-10) et équilibres (Newton) = Galerkin POD à $\nu$ entier, exacte | 0 ; 1e-14 ; 1e-10 ; 2e-14 |
 | | les trois pertes = calcul numpy indépendant (expm, trapèzes) | ≤ 3e-13 |
-| | estimateur par lots sans biais : moyenne de 200 000 lots / perte exacte | 1,0003 / 0,9991 (0,2 et 0,7 écart-type) |
+| | estimateur par lots sans biais : moyenne de 4000 lots / perte exacte (contrôle ponctuel sur 200 000 lots : 1,0003 / 0,9991) | 1,2 et 2,2 écarts-types |
 | 3. Réseau aléatoire (correction de 1 % de $u - \bar u$) | $E(D(z;\nu)) = z$ ; jacobienne / différences finies | 1e-15 ; 1e-9 |
 | | $\lambda_{\min}(J^\top J) \ge 1$ ; $J^\top(f - Jg) = 0$ ; $g$ = moindres carrés numpy | 1,000000 ; 3e-16 ; 2e-14 |
 | | $\Psi_\nu(D(z(t)))$ décroissante (401 instants) ; tolérance de l'EDO (1e-10 contre 1e-12) | aucune hausse ; 1e-10 |
@@ -293,7 +296,7 @@ moyenne / max.*
    de projection avec la perte complète, 25 % et 3 % avec la perte `l2`. Les variables latentes suffisent à prédire
    leur évolution : l'hypothèse essentielle du support est satisfaite.
 4. **La norme d'énergie compte le plus pour les champs**, le résidu pour $T(t)$ et la borne. Passer de `l2` à
-   `energie` divise l'erreur moyenne des champs par 1,7 (conductivité) et 3,8 (source). Ajouter le résidu
+   `energie` divise l'erreur moyenne des champs par 1,6 (conductivité) et 3,8 (source). Ajouter le résidu
    (`complete`) divise encore $\max_t \lvert\Delta T\rvert$ par 1,4 en conductivité et resserre la borne (efficacité
    1,6 au lieu de 2,8). En source, `l2` reste le meilleur sur $T(t)$ (1,5e-5) : $T$ est une moyenne de $u$, que la
    norme $L^2$ ajuste directement.

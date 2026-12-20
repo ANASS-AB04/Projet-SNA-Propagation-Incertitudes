@@ -149,7 +149,11 @@ borne, évaluée sur la solution projetée, sert de perte (norme d'énergie + r�
   limite de représentation (projection : 1.9 %).
 
 Note détaillée (mesures préliminaires, choix, calculs, tests, résultats, références) :
-[docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md). Figures : `resultats/variete_{conductivite,source}.png`.
+[docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md). Explications diapositive par diapositive, calculs
+compris : [docs/reduction_non_lineaire_explications.md](docs/reduction_non_lineaire_explications.md). Présentation :
+[presentation/reduction_non_lineaire.pdf](presentation/reduction_non_lineaire.pdf) (figures :
+`python3 presentation/figures_variete.py` après `main_variete.py`, puis `pdflatex reduction_non_lineaire.tex` deux fois
+dans `presentation/`). Figures de synthèse : `resultats/variete_{conductivite,source}.png`.
 
 ## Installation
 
@@ -177,6 +181,7 @@ JAX récent impose numpy ≥ 2.2 et scipy ≥ 1.15 : un venv autonome évite les
     python3 main_liouville_pinn.py --cas source --convergence     # Liouville réduite, POD et PINN, contre la référence (3 à 5 min)
     python3 validation/valid_variete.py      # variété conditionnée : POD retrouvée, Galerkin, pertes, borne a posteriori (~1 min)
     python3 main_variete.py --cas source     # variété + Galerkin : entraîne (≈ 12 min par perte ; --rapide : essai) ou charge, puis évalue
+    python3 presentation/figures_variete.py  # figures de la présentation sur la variété (≈ 10 s, après main_variete.py)
 
 Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`, les PINN entraînés dans
 `resultats/pinn_<cas>_<problème>.pkl`, les décodeurs de la variété dans `resultats/variete_<cas>_<perte>.pkl`.
