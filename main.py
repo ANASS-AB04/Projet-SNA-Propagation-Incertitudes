@@ -57,5 +57,5 @@ for nom, cas in CAS.items():
     print(f"Équilibre T*  : moyenne = {moy_eq:.4f} ± {ic_eq:.4f} (IC 95 %), écart-type = {ect_eq:.4f}")
 
     np.savez(dossier / f"monte_carlo_{nom}{suffixe}.npz", x=pb.x, t=t, nu=nus, u=U)   # pour la réduction (partie 2)
-    tracer(pb.x, t, U, T, T_eq, dossier / f"monte_carlo_{nom}{suffixe}.png", titre)
+    tracer(pb.x, t, U, T, T_eq, dossier / f"monte_carlo_{nom}{suffixe}.png", titre if args.N == N else f"{titre} (N = {args.N})")
 plt.show()
