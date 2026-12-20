@@ -23,8 +23,14 @@ Moments, sans bruit Monte Carlo : E et sigma de T(t), de T* et de u, par la mêm
 conductivité, formule affine, exacte, en source : validation/references.py) appliquée au modèle discret et au
 continu ; erreur de discrétisation et ordre observé sur N + 1 = 51, 75, 102 (interfaces sur des noeuds).
 
+Preuve a posteriori (--decodeurs) : le décodeur à r modes (main_variete.py --modes r) contre celui qui corrige tout le
+complément (N - 2 modes), Galerkin sur la variété, contre le modèle discret et contre le continu : champs des 100
+matériaux de test et moments de T par la même quadrature. Si le reste n'est que du bruit, les deux décodeurs ont la
+même erreur contre le continu, même si le plus riche colle mieux au discret.
+
     python main_modes.py                          # les deux cas : resultats/modes_{cas}.npz et .png
     python main_modes.py --cas source --figure    # figure seule, depuis le .npz
+    python main_modes.py --decodeurs              # ajoute la comparaison des décodeurs aux .npz (maillages entraînés)
 Prérequis : python main.py --N 74 et --N 101 (clichés BDF des autres maillages).
 """
 import argparse
@@ -37,7 +43,7 @@ import matplotlib.pyplot as plt
 
 from chaleur import metriques as met
 from chaleur.cas import CAS, M, N, suffixe_maillage
-from validation.references import sigma_log
+from validation.references import moments_quadrature, noeuds_quadrature
 from validation.solutions_exactes import N_FIN, continu, indices_noeuds, trajectoires_fines
 
 RESULTATS = Path(__file__).resolve().parent / "resultats"
@@ -91,26 +97,6 @@ def sin_angles(Va, Vb, d_max):
                      for d in range(1, d_max + 1)])
 
 
-def quadrature(nom):
-    """Noeuds nu_q (Q, M) et poids : Gauss-Hermite q^M tensorisée en conductivité (log k_m ~ N(0, 0.3^2)) ; formule
-    affine en source (s = 0 et s = e_m, poids None : u est affine en s)."""
-    if nom == "source":
-        return np.vstack([np.zeros(M), np.eye(M)]), None
-    x, w = np.polynomial.hermite_e.hermegauss(Q_GH)
-    idx = np.array(list(itertools.product(range(Q_GH), repeat=M)))
-    return np.exp(sigma_log(CAS[nom]) * x[idx]), np.prod((w / w.sum())[idx], axis=1)
-
-
-def moments(nom, Y, poids):
-    """E et sigma de Y (Q, ...) par la quadrature du cas."""
-    if poids is None:
-        loi = CAS[nom].loi
-        g = Y[1:] - Y[0]
-        return Y[0] + loi.mean() * g.sum(axis=0), loi.std() * np.sqrt((g**2).sum(axis=0))
-    E = np.tensordot(poids, Y, 1)
-    return E, np.sqrt(np.maximum(np.tensordot(poids, Y**2, 1) - E**2, 0.0))
-
-
 def ordres_observes(res, maillages):
     """Pente de log e contre log h (moindres carrés) de chaque erreur de discrétisation ; nan si l'erreur est au
     niveau de l'arrondi (E[u*] : le schéma à trois points est exact aux noeuds pour u* quadratique par morceaux)."""
@@ -149,11 +135,11 @@ def etudier(nom, maillages):
     x_union = (i_union + 1) / (N_FIN + 1)
     t_tous = np.concatenate([t51, t_s])
     Uc, uc_eq, _, _, methode = continu(nom, nus, t_tous, x_union)
-    nus_q, poids = quadrature(nom)
+    nus_q, poids = noeuds_quadrature(nom, Q_GH)
     Uc_q, uc_eq_q, Tc_q, Tc_eq_q, _ = continu(nom, nus_q, t51, x_union)
     print(f"  Continu ({methode}) : {len(nus)} matériaux d'apprentissage et {len(nus_q)} noeuds de quadrature, "
           f"{time.perf_counter() - debut:.0f} s")
-    E_Tc, sd_Tc = moments(nom, np.c_[Tc_q, Tc_eq_q], poids)
+    E_Tc, sd_Tc = moments_quadrature(nom, np.c_[Tc_q, Tc_eq_q], poids)
 
     res = {}
     for n in maillages:
@@ -206,11 +192,11 @@ def etudier(nom, maillages):
 
         # 3. Moments : discret contre continu, même quadrature
         U_q, T_q, u_q_eq, T_q_eq = trajectoires_fines(cas, nus_q, t51, pb.x, n_fin=n)
-        E_T, sd_T = moments(nom, np.c_[T_q, T_q_eq], poids)
-        E_u, sd_u = moments(nom, U_q, poids)
-        E_uc, sd_uc = moments(nom, Uc_q[..., col], poids)
-        E_ue, sd_ue = moments(nom, u_q_eq, poids)
-        E_uec, sd_uec = moments(nom, uc_eq_q[:, col], poids)
+        E_T, sd_T = moments_quadrature(nom, np.c_[T_q, T_q_eq], poids)
+        E_u, sd_u = moments_quadrature(nom, U_q, poids)
+        E_uc, sd_uc = moments_quadrature(nom, Uc_q[..., col], poids)
+        E_ue, sd_ue = moments_quadrature(nom, u_q_eq, poids)
+        E_uec, sd_uec = moments_quadrature(nom, uc_eq_q[:, col], poids)
         r["moments"] = dict(E_T=E_T, sd_T=sd_T, E_Tc=E_Tc, sd_Tc=sd_Tc)
         r["erreurs"] = {
             "T(0)": abs(E_T[0] - E_Tc[0]),
@@ -249,6 +235,78 @@ def etudier(nom, maillages):
           + ", ".join(f"{k} {v:.2f}" if np.isfinite(v) else f"{k} exact aux noeuds" for k, v in ordres.items()))
     print("  Modes corrigés : " + ", ".join(f"r({n}) = {res[n]['r']}" for n in maillages))
     return dict(nom=nom, maillages=list(maillages), resultats=res, ordres=ordres, methode=methode)
+
+
+def comparer_decodeurs(nom, n, r, n_test=100):
+    """Décodeur à r modes contre tout le complément (n - 2 modes) au maillage n, par la Galerkin sur la variété :
+    erreurs relatives L2 en (x, t) des champs des matériaux de test et max_t |ΔT|, contre le modèle discret (exact en
+    temps) et contre le continu ; E et sigma de T(t) et de T* par la quadrature (sans bruit Monte Carlo).
+    None si l'un des deux décodeurs manque."""
+    from main_variete import materiaux                                   # JAX : seulement ici
+    from chaleur.cas import temperature_moyenne
+    from reduction.variete import GalerkinVariete, charger
+    fichiers = {n - 2: RESULTATS / f"variete_{nom}_complete{suffixe_maillage(n)}.pkl",
+                r: RESULTATS / f"variete_{nom}_complete_r{r}{suffixe_maillage(n)}.pkl"}
+    if r in (0, n - 2) or not all(f.exists() for f in fichiers.values()):
+        return None
+    debut = time.perf_counter()
+    cas, pb = CAS[nom], CAS[nom].probleme(n)
+    t51 = np.load(RESULTATS / f"monte_carlo_{nom}{suffixe_maillage(n)}.npz")["t"]
+    _, nus = materiaux(nom, N_APP, n_test, n)
+    if cas.loi.dist.name == "uniform":
+        # pas la formule affine (s = 0 et e_m : hors du support, où le décodeur n'a pas appris) : Gauss-Legendre 4^M
+        # sur le support, exacte elle aussi pour le modèle discret et le continu (T affine en s)
+        x, w = np.polynomial.legendre.leggauss(4)
+        (a, b), i = cas.loi.support(), np.array(list(itertools.product(range(4), repeat=M)))
+        nus_q, poids = (a + b) / 2 + (b - a) / 2 * x[i], np.prod((w / w.sum())[i], axis=1)
+    else:
+        nus_q, poids = noeuds_quadrature(nom, Q_GH)
+    U_N, T_N, _, T_N_eq = trajectoires_fines(cas, nus, t51, pb.x, n_fin=n)
+    U_c, _, T_c, T_c_eq, _ = continu(nom, nus, t51, pb.x)
+    _, T_Nq, _, T_Nq_eq = trajectoires_fines(cas, nus_q, t51, pb.x, n_fin=n)
+    _, _, T_cq, T_cq_eq, _ = continu(nom, nus_q, t51, pb.x)
+    moments = lambda T, T_eq: moments_quadrature(nom, np.c_[T, T_eq], poids)
+    (E_N, sd_N), (E_c, sd_c) = moments(T_Nq, T_Nq_eq), moments(T_cq, T_cq_eq)
+    rel = lambda U, V: np.linalg.norm(U - V, axis=(-2, -1)) / np.linalg.norm(V, axis=(-2, -1))
+
+    def ecarts(U, T, T_eq, E, sd):
+        """Contre le discret (_N) et contre le continu (_c)."""
+        e = {}
+        for cle, (U_ref, T_ref, T_ref_eq, E_ref, sd_ref) in (("N", (U_N, T_N, T_N_eq, E_N, sd_N)),
+                                                              ("c", (U_c, T_c, T_c_eq, E_c, sd_c))):
+            if U is U_ref:
+                continue
+            e[f"champ_{cle}"] = rel(U, U_ref)
+            e[f"T_{cle}"] = np.abs(T - T_ref).max(axis=1)
+            e[f"T*_{cle}"] = np.abs(T_eq - T_ref_eq)
+            e[f"E_{cle}"] = float(np.abs(E - E_ref)[1:].max())
+            e[f"sd_{cle}"] = float((np.abs(sd - sd_ref)[1:] / sd_ref[1:]).max())
+        return e
+
+    res = {"discret": ecarts(U_N, T_N, T_N_eq, E_N, sd_N)}
+    for rr, f in fichiers.items():
+        v, _, _ = charger(f)
+        gal = GalerkinVariete(v, f"r = {rr}")
+        Z, Zq = gal.trajectoires_latentes(nus, t51), gal.trajectoires_latentes(nus_q, t51)
+        Zs = gal.equilibres_latents(nus, z_init=Z[:, -1])
+        Zqs = gal.equilibres_latents(nus_q, z_init=Zq[:, -1])
+        U = gal.decoder(Z, nus)
+        T_eq = temperature_moyenne(gal.decoder(Zs[:, None], nus)[:, 0])
+        Tq, Tq_eq = temperature_moyenne(gal.decoder(Zq, nus_q)), temperature_moyenne(gal.decoder(Zqs[:, None], nus_q)[:, 0])
+        res[rr] = ecarts(U, temperature_moyenne(U), T_eq, *moments(Tq, Tq_eq))
+    res["duree"] = time.perf_counter() - debut
+    print(f"  N = {n} : décodeur à r = {r} modes contre r = {n - 2} (Galerkin sur la variété), {len(nus)} matériaux de "
+          f"test (moyenne / max) et quadrature ({len(nus_q)} noeuds) ; {res['duree']:.0f} s")
+    print(f"    {'':22s}{'champ / discret':>20s}{'champ / continu':>20s}{'max_t|ΔT| / discret':>22s}"
+          f"{'max_t|ΔT| / continu':>22s}{'E[T] / discret':>16s}{'E[T] / continu':>16s}{'σ[T] / continu':>16s}")
+    for cle, e in res.items():
+        if cle == "duree":
+            continue
+        mm = lambda x: f"{x.mean():.1e} / {x.max():.1e}" if x is not None else "—"
+        print(f"    {('modèle discret' if cle == 'discret' else f'décodeur, r = {cle}'):22s}"
+              f"{mm(e.get('champ_N')):>20s}{mm(e['champ_c']):>20s}{mm(e.get('T_N')):>22s}{mm(e['T_c']):>22s}"
+              f"{(format(e['E_N'], '.1e') if 'E_N' in e else '—'):>16s}{e['E_c']:16.1e}{e['sd_c']:16.1e}")
+    return res
 
 
 def tracer(d, fichier, titre):
@@ -302,10 +360,29 @@ def tracer(d, fichier, titre):
     lignes = [[f"{n}", f"{res[n]['L2']['weyl']['tot']} / {res[n]['H1']['weyl']['tot']}",
                f"{res[n]['L2']['d_app']} / {res[n]['H1']['d_app']}", f"{res[n]['r']}",
                f"{res[n]['L2']['rel_app']:.1e}"] for n in maillages]
+    dec = d.get("decodeurs", {})
     tab = ax[5].table(cellText=lignes, colLabels=["$N$", "Weyl\nL2 / H1", "$d^*$ énergie\nL2 / H1", "$r(N)$",
-                                                   "discrét.\nrel. L2"], loc="center", cellLoc="center")
-    tab.scale(1, 2.2)
+                                                   "discrét.\nrel. L2"], cellLoc="center",
+                      bbox=[0.0, 0.55, 1.0, 0.4] if dec else [0.0, 0.25, 1.0, 0.5])
     tab.set_fontsize(10)
+    if dec:                                         # preuve a posteriori : décodeurs à r et à N - 2 modes
+        lignes = []
+        for n, c in dec.items():
+            for cle, e in c.items():
+                if cle != "duree":
+                    lignes.append([f"{n}", "discret" if cle == "discret" else f"r = {cle}",
+                                   f"{e['champ_c'].mean():.1e}", f"{e['E_c']:.1e}",
+                                   f"{e['E_N']:.1e}" if "E_N" in e else "—"])
+        tab = ax[5].table(cellText=lignes, colLabels=["$N$", "modèle", "champ, contre\nle continu",
+                                                       "E[T], contre\nle continu", "E[T], contre\nle discret"],
+                          cellLoc="center", bbox=[0.0, 0.0, 1.0, 0.075 * (len(lignes) + 2)])
+        tab.auto_set_font_size(False)
+        tab.set_fontsize(9)
+        for (i, _), cellule in tab.get_celld().items():       # en-tête sur deux lignes : deux fois plus haute
+            cellule.set_height(0.075 * (2 if i == 0 else 1))
+        ax[5].text(0.5, 0.075 * (len(lignes) + 2) + 0.03, "Preuve : Galerkin sur la variété, r modes contre N - 2\n"
+                   "(champ : erreur relative moyenne, 100 matériaux de test)", ha="center", va="bottom",
+                   transform=ax[5].transAxes, fontsize=10)
     ax[5].set_title("Ordres retenus (r = d* - 2 : modes corrigés par le décodeur)")
     fig.suptitle(titre)
     fig.tight_layout()
@@ -317,15 +394,26 @@ if __name__ == "__main__":
     p.add_argument("--cas", choices=[*CAS, "les_deux"], default="les_deux")
     p.add_argument("--maillages", type=int, nargs="+", default=list(MAILLAGES))
     p.add_argument("--figure", action="store_true", help="refait seulement les figures depuis les .npz")
+    p.add_argument("--decodeurs", action="store_true",
+                   help="compare, depuis les .npz, les décodeurs à r modes et à N - 2 modes (maillages entraînés)")
     args = p.parse_args()
     for nom, cas in CAS.items():
         if args.cas not in (nom, "les_deux"):
             continue
         f_npz, f_png = RESULTATS / f"modes_{nom}.npz", RESULTATS / f"modes_{nom}.png"
-        if args.figure:
+        if args.figure or args.decodeurs:
             d = np.load(f_npz, allow_pickle=True)["d"].item()
         else:
             d = etudier(nom, tuple(args.maillages))
+        if args.decodeurs:
+            print(f"\n{cas.titre} : le reste n'est-il que du bruit ?")
+            for n in d["maillages"]:
+                c = comparer_decodeurs(nom, n, d["resultats"][n]["r"])
+                if c is None:
+                    print(f"  N = {n} : décodeurs absents (main_variete.py --N {n} [--modes {d['resultats'][n]['r']}])")
+                else:
+                    d.setdefault("decodeurs", {})[n] = c
+        if not args.figure:
             np.savez(f_npz, d=np.array(d, dtype=object))
         tracer(d, f_png, f"{cas.titre} — nombre de modes au seuil du bruit et erreur de discrétisation")
         print(f"  {f_png} écrite")

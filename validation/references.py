@@ -46,3 +46,26 @@ def reference(nom, resoudre, q=10):
     if nom == "source":
         return affine(resoudre, cas.loi)[:2]
     return gauss_hermite(resoudre, q, sigma_log(cas))
+
+
+def noeuds_quadrature(nom, q=8):
+    """Noeuds nu_i (Q, M) et poids d'une quadrature déterministe de la loi des matériaux du cas : Gauss-Hermite q^M
+    tensorisée en conductivité (log k_m ~ N(0, sigma^2)) ; formule affine en source (s = 0 et s = e_m, poids None : u
+    est affine en s, moments exacts avec M + 1 résolutions)."""
+    if nom == "source":
+        return np.vstack([np.zeros(M), np.eye(M)]), None
+    x, w = np.polynomial.hermite_e.hermegauss(q)
+    i = np.array(list(itertools.product(range(q), repeat=M)))
+    return np.exp(sigma_log(CAS[nom]) * x[i]), np.prod((w / w.sum())[i], axis=1)
+
+
+def moments_quadrature(nom, Y, poids):
+    """E et écart-type de Y (Q, ...), valeurs aux noeuds de noeuds_quadrature (même calcul que affine et
+    gauss_hermite, en lot)."""
+    Y = np.asarray(Y, dtype=float)
+    if poids is None:
+        loi = CAS[nom].loi
+        g = Y[1:] - Y[0]
+        return Y[0] + loi.mean() * g.sum(axis=0), loi.std() * np.sqrt((g**2).sum(axis=0))
+    E = np.tensordot(poids, Y, 1)
+    return E, np.sqrt(np.maximum(np.tensordot(poids, Y**2, 1) - E**2, 0.0))
