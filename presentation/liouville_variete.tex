@@ -31,35 +31,13 @@
 \maketitle
 
 % -----------------------------------------------------------------------------------------------------
-\begin{frame}{Ce qui était demandé, et ce qui a été ajusté}
-  \scriptsize\renewcommand{\arraystretch}{1.3}
-  \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
-  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}YY@{}}
-    \toprule
-    Demande & Difficulté & Ce qui est fait \\
-    \midrule
-    maillages 75 et 100 & interfaces $x = 1/3, 2/3$ entre deux nœuds : ordre 2 $\to$ 1 en conductivité &
-      $N + 1 = 75$ et $102$ mailles : interfaces sur des nœuds \\
-    gaussienne tronquée et normalisée pour $\eta$ & juste en conductivité ($\eta \sim \mathcal N(0,1)$) ;
-      en source, $\eta \sim \mathcal U(-\sqrt3, \sqrt3)$ & conductivité : tronquée à $\pm 4.5$ ;
-      source : loi uniforme exacte \\
-    volumes finis upwind & chaque loi conditionnelle est un Dirac : l'upwind le diffuse &
-      faits, et comparés aux caractéristiques de la même dynamique \\
-    nombre de vecteurs & $d_u = 2$ imposé par la Liouville 2D \cit{Iollo, p.~2} &
-      nombre $r$ de modes corrigés par le décodeur, au seuil du bruit mesuré \\
-    vitesses & complet exact : 0.5 ms par matériau à $N = 50$ &
-      mesurées ; gain de la quadrature séparé de celui de la réduction \\
-    \bottomrule
-  \end{tabularx}
-\end{frame}
-
-% -----------------------------------------------------------------------------------------------------
 \begin{frame}{Nombre de modes : le seuil est le bruit mesuré}
   \vspace{-0.4em}
-  \centering\includegraphics[width=0.66\textwidth]{lv_modes}
+  \centering\includegraphics[width=0.63\textwidth]{lv_modes}
   \raggedright\vspace{-0.4em}
   \begin{itemize}\scriptsize
-    \item Bruit des clichés : tolérance du BDF, $E_\mathrm{BDF}$ ; discrétisation, $E_\mathrm{disc} = X_N - X_c$
+    \item Maillages $N + 1 = 51, 75, 102$ (interfaces sur des nœuds). Bruit des clichés : tolérance du BDF,
+      $E_\mathrm{BDF}$ ; discrétisation, $E_\mathrm{disc} = X_N - X_c$
       (continu : série exacte, différences finies à 2550 mailles), \alert{60 à 3500 fois plus grande}.
     \item $d^* = \min\{d : \|(I - P_d)X\|_F \le \|E_\mathrm{disc}\|_F\}$, pas plus précis que le modèle « vérité »
       \cit{Quarteroni, Manzoni \& Negri, 2016} ; $\sigma_i < \|E\|_2$ peut venir du bruit seul
@@ -185,9 +163,7 @@
   \raggedright\vspace{-0.3em}
   \begin{itemize}\footnotesize
     \item 64 nuages, de $50 \times 20$ à $400 \times 160$ : ordre \alert{1 sur les moments}, \alert{$\tfrac12$ en
-      Wasserstein} \cit{Delarue \& Lagoutière, 2011}, comme prévu.
-    \item Descendre à $\e{2}{-5}$ : 50 fois plus fin par direction, soit $50^3$ fois le coût (3 à 5 s par nuage à
-      $400 \times 160$) : \alert{plusieurs jours par nuage}.
+      Wasserstein}, ceux de la théorie \cit{Delarue \& Lagoutière, 2011}. 3 à 5 s par nuage à $400 \times 160$.
     \item Boîte par nuage : $-15$ à $-20\,\%$ en conductivité (les matériaux extrêmes étirent la boîte commune),
       $-3$ à $-8\,\%$ en source. Masse au bord : $< 10^{-12}$ pondérée.
   \end{itemize}
@@ -225,7 +201,7 @@
     \item À $N = 50$, par matériau : complet exact 0.5 ms, complet BDF creux 17 ms (un matériau à la fois),
       variété 15 ms, volumes finis 1.3 s ; hors ligne : 19 min, l'entraînement \cit{Benner, Gugercin \& Willcox,
       2015}.
-    \item \alert{La réduction ne rapporte pas ici} : sans hyper-réduction, la variété coûte $O(Nr)$ par évaluation,
+    \item \alert{La réduction ne rapporte pas ici} : la variété décode à chaque évaluation, en $O(Nr)$,
       le complet creux (tridiagonal) $O(N)$ par pas. Elle ne passe devant le complet exact ($O(N^3)$) qu'au-delà de
       $N \approx 330$ (conductivité) ou 200 (source). Contre le meilleur complet : jamais en conductivité ($r$
       croît comme $N^{0.7}$)~; en source, 4 à 25\,\% de moins entre $N \approx 200$ et 815, remboursés après 1 à 6
@@ -236,9 +212,8 @@
 \end{frame}
 
 % -----------------------------------------------------------------------------------------------------
-\begin{frame}{Bilan et suite}
-  \textbf{Bilan}
-  \begin{itemize}\footnotesize
+\begin{frame}{Bilan}
+  \begin{itemize}\small
     \item Nombre de modes au seuil du bruit mesuré : $r = 14$ (conductivité), $2$ (source) à $N = 50$ ; le reste
       n'est que du bruit (preuve contre le continu).
     \item Volumes finis par nuage sur la variété : conservatifs, ordres 1 et $\tfrac12$, mais leur erreur
@@ -247,12 +222,6 @@
     \item Gaussienne tronquée : excellente pour les moments, moins bonne que le QMC pour la loi de $T$.
     \item Le gain de temps vient de la quadrature, pas de la réduction (1D, opérateur tridiagonal).
   \end{itemize}
-  \textbf{Suite}
-  \begin{enumerate}\footnotesize
-    \item PlaFRIM : références $2^{20}$, décodeurs et Liouville à $N + 1 = 75$ et $102$.
-    \item Hyper-réduction du décodeur pour que la Galerkin coûte $O(r)$ \cit{Chaturantabut \& Sorensen, 2010}~;
-      schéma d'ordre plus élevé ou particules pour le transport.
-  \end{enumerate}
 \end{frame}
 
 % -----------------------------------------------------------------------------------------------------
@@ -263,8 +232,6 @@
       \textcolor{gray}{[Benner, Gugercin \& Willcox, 2015]} P. Benner, S. Gugercin, K. Willcox, A survey of
       projection-based model reduction methods for parametric dynamical systems, \emph{SIAM Review}
       57(4):483--531.\par
-      \textcolor{gray}{[Chaturantabut \& Sorensen, 2010]} S. Chaturantabut, D. C. Sorensen, Nonlinear model
-      reduction via discrete empirical interpolation, \emph{SIAM J. Sci. Comput.} 32(5):2737--2764.\par
       \textcolor{gray}{[Delarue \& Lagoutière, 2011]} F. Delarue, F. Lagoutière, Probabilistic analysis of the upwind
       scheme for transport equations, \emph{Arch. Ration. Mech. Anal.} 199:229--268.\par
       \textcolor{gray}{[Gavish \& Donoho, 2014]} M. Gavish, D. L. Donoho, The optimal hard threshold for singular
