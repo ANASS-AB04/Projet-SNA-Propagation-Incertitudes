@@ -70,6 +70,40 @@ def operateurs(affine, nus):
     return A0 + np.einsum("nm,mij->nij", nus, Am), b0 + nus @ bm
 
 
+def decomposition_tridiagonale(pb):
+    """Même décomposition affine que decomposition_affine, A stockée par ses trois diagonales (différences finies à
+    trois points) : lignes (A_{i,i-1}, A_{i,i}, A_{i,i+1}), A_{0,-1} = A_{N-1,N} = 0. A0 (3, N), Am (M, 3, N)."""
+    def diagonales(A):
+        A = sp.csr_matrix(A)
+        D = np.array([np.r_[0.0, A.diagonal(-1)], A.diagonal(0), np.r_[A.diagonal(1), 0.0]])
+        reste = A - sp.diags([D[0, 1:], D[1], D[2, :-1]], [-1, 0, 1])
+        assert abs(reste).max() == 0, "opérateur non tridiagonal"
+        return D
+    A0, b0 = pb.operateur(np.zeros(M))
+    D0 = diagonales(A0)
+    Dm, bm = [], []
+    for m in range(M):
+        A, b = pb.operateur(np.eye(M)[m])
+        Dm.append(diagonales(A) - D0)
+        bm.append(b - b0)
+    return D0, np.array(Dm), b0, np.array(bm)
+
+
+def operateurs_tridiagonaux(affine3, nus):
+    """Diagonales de A(nu_i) (n, 3, N) et b(nu_i) (n, N)."""
+    D0, Dm, b0, bm = affine3
+    nus = np.atleast_2d(np.asarray(nus, dtype=float))
+    return D0 + np.einsum("nm,mij->nij", nus, Dm), b0 + nus @ bm
+
+
+def produit_A(A, d):
+    """A d, A dense (N, N) ou par ses trois diagonales (3, N) (decomposition_tridiagonale) : O(N) au lieu de O(N^2)."""
+    if A.shape == (3, d.shape[-1]) and d.shape[-1] != 3:
+        zero = jnp.zeros(1, d.dtype)
+        return A[0] * jnp.concatenate([zero, d[:-1]]) + A[1] * d + A[2] * jnp.concatenate([d[1:], zero])
+    return A @ d
+
+
 def trajectoires_exactes(pb, nus, t, affine=None):
     """Trajectoires u(t; nu_i) (n, len(t), N) et équilibres u*(nu_i) (n, N) du modèle semi-discret, exactes en temps :
     A(nu) est symétrique, A = Q diag(lam) Q^T, et u(t) = u* + Q exp(lam t) Q^T (u0 - u*), à tout instant t."""
@@ -138,7 +172,7 @@ class VarieteConditionnee:
         """Vitesse latente g = J^+ f(D) (projection orthogonale de f sur le plan tangent) et résidu r = f(D) - J g."""
         d = self.decoder_point(theta, z, p)
         J = self.jacobienne_point(theta, z, p)
-        f = A @ d + b
+        f = produit_A(A, d) + b                                     # A dense (N, N) ou trois diagonales (3, N)
         g = jnp.linalg.solve(J.T @ J, J.T @ f)
         return g, f - J @ g
 
@@ -426,13 +460,16 @@ class GalerkinVariete(DynamiqueLatente):
     Le décodeur dépend de nu : decoder(z, nus). Trajectoires latentes : tous les matériaux dans une seule EDO (BDF,
     jacobienne diagonale par blocs d_u x d_u, par différentiation automatique) ; équilibres : Newton amorti sur
     g(z, nu) = 0 depuis z(t_fin). C'est un ModeleParametrique : Caracteristiques().propager(galerkin, materiaux, t).
-    Volumes finis : non (Statistiques.depuis_volumes_finis décode les cellules sans le matériau).
+    Volumes finis : VolumesFinisNuages (reduction/liouville.py), qui décode chaque nuage avec son matériau
+    (Statistiques.depuis_volumes_finis décode les cellules sans le matériau : pas pour ce décodeur).
     """
+    conditionne = True                                                              # decoder(z, nus)
+    POINTS = 4096                                                                   # paquet de points des vitesses
 
     def __init__(self, v, nom="", rtol=1e-10, atol=1e-12):
         self.v, self.etiquette, self.rtol, self.atol = v, nom, rtol, atol
         self.pb = CAS[v.nom].probleme(len(v.ubar))                                  # maillage du décodeur
-        self.affine = decomposition_affine(self.pb)
+        self.affine3 = decomposition_tridiagonale(self.pb)                          # en ligne : A D en O(N)
         self.z0 = v.encoder(self.pb.u0)
         par_materiau = (None, 0, 0, 0, 0)
         self._g = jax.jit(jax.vmap(v.champ_point, par_materiau))                     # un point par matériau
@@ -441,14 +478,21 @@ class GalerkinVariete(DynamiqueLatente):
         self._gr_points = jax.jit(jax.vmap(points, par_materiau))                     # points propres (Q, P, d_u)
         self._g_communs = jax.jit(jax.vmap(jax.vmap(v.champ_point, (None, 0, None, None, None)),
                                            (None, None, 0, 0, 0)))                    # points communs (P, d_u)
+        self._g_propres = jax.jit(jax.vmap(jax.vmap(v.champ_point, (None, 0, None, None, None)),
+                                           (None, 0, 0, 0, 0)))                       # points propres (Q, P, d_u)
 
     def __str__(self):
         return f"variété conditionnée{f' ({self.etiquette})' if self.etiquette else ''} + Galerkin"
 
+    @functools.cached_property
+    def affine(self):
+        """Décomposition affine dense (énergie, Céa, borne a posteriori : évaluations hors ligne)."""
+        return decomposition_affine(self.pb)
+
     def materiaux(self, nus):
-        """nus (Q, M), p normalisés, A (Q, N, N) et b (Q, N), en tableaux JAX."""
+        """nus (Q, M), p normalisés, A par ses trois diagonales (Q, 3, N) et b (Q, N), en tableaux JAX."""
         nus = np.atleast_2d(np.asarray(nus, dtype=float))
-        A, b = operateurs(self.affine, nus)
+        A, b = operateurs_tridiagonaux(self.affine3, nus)
         return nus, self.v.normaliser(jnp.asarray(nus)), jnp.asarray(A), jnp.asarray(b)
 
     def decoder(self, z, nus=None):
@@ -459,12 +503,35 @@ class GalerkinVariete(DynamiqueLatente):
     def encoder(self, u):
         return self.v.encoder(u)
 
+    def _par_paquets(self, f, Z, axe, axe_sortie):
+        """f appliquée par paquets de POINTS points le long de l'axe `axe` de Z (axe `axe_sortie` du résultat ; le
+        dernier paquet est complété, pour ne compiler qu'une forme) : la mémoire reste bornée (une vitesse demande D, J
+        et f(D) en chaque point)."""
+        n, P = Z.shape[axe], self.POINTS
+        if n <= P:
+            return np.asarray(f(jnp.asarray(Z)))
+        morceaux = []
+        for i in range(0, n, P):
+            m = np.take(Z, np.arange(i, min(i + P, n)), axis=axe)
+            if m.shape[axe] < P:                                                   # complété par le dernier point
+                m = np.concatenate([m, np.repeat(np.take(m, [-1], axis=axe), P - m.shape[axe], axis=axe)], axis=axe)
+            morceaux.append(np.take(np.asarray(f(jnp.asarray(m))), np.arange(min(P, n - i)), axis=axe_sortie))
+        return np.concatenate(morceaux, axis=axe_sortie)
+
     def vitesse(self, z, nus):
         """g(z, nu_q) en des points z (..., d_u) communs à tous les matériaux : (Q, ..., d_u)."""
         nus, p, A, b = self.materiaux(nus)
         z = np.asarray(z, dtype=float)
-        G = self._g_communs(self.v.theta, jnp.asarray(z.reshape(-1, self.v.d_u)), p, A, b)
-        return np.asarray(G).reshape(len(nus), *z.shape)
+        G = self._par_paquets(lambda Z: self._g_communs(self.v.theta, Z, p, A, b), z.reshape(-1, self.v.d_u), 0, 1)
+        return G.reshape(len(nus), *z.shape)
+
+    def vitesse_materiaux(self, Z, nus):
+        """g(z_q, nu_q) en des points propres à chaque matériau, Z (Q, ..., d_u) : (Q, ..., d_u)."""
+        nus, p, A, b = self.materiaux(nus)
+        Z = np.asarray(Z, dtype=float)
+        G = self._par_paquets(lambda W: self._g_propres(self.v.theta, W, p, A, b), Z.reshape(len(nus), -1, self.v.d_u),
+                              1, 1)
+        return G.reshape(Z.shape)
 
     def galerkin(self, Z, nus):
         """Vitesses latentes g et résidus r en des points propres à chaque matériau, Z (Q, P, d_u) : (Q, P, d_u), (Q, P, N)."""

@@ -19,6 +19,7 @@ Dynamiques latentes (DynamiqueLatente) : f(z, nu) = A(p) z + c(p), affine en ses
 - InferenceOperateurs : opérateurs appris sur les trajectoires du PINN et leurs dérivées en temps (non intrusive,
   Peherstorfer & Willcox, 2016), p = nu.
 """
+import itertools
 import time
 from abc import abstractmethod
 from dataclasses import dataclass, field
@@ -69,6 +70,42 @@ class MateriauxLatents:
         """Tirages donnés (par exemple les 20 matériaux de test de main_liouville.py), poids égaux."""
         return cls(nus, nom=f"{len(nus)} tirages")
 
+    @classmethod
+    def grille(cls, cas, k, a=4.5, variance_unite=False):
+        """Grille tensorielle k^M de matériaux latents eta = p(nu), l'entrée matériau des décodeurs conditionnés
+        (reduction/pinn.loi_jax : p = (phi(nu) - m) / s), et nu = phi^-1(m + s eta) :
+        - log-normale (conductivité) : eta_m ~ N(0, 1) ; k points équidistants de [-a, a] (pas h = 2a / (k - 1)),
+          poids exp(-eta^2 / 2) normalisés (somme 1) : gaussienne tronquée et normalisée. C'est la règle des trapèzes
+          sur R, géométrique en 1/h^2 pour une gaussienne (Trefethen & Weideman, 2014 ; formule de Poisson, k pair :
+          var(eta) - 1 = 2 (2 pi / h)^2 exp(-2 pi^2 / h^2) au premier ordre), restreinte aux nœuds de [-a, a] : la
+          masse des nœuds au-delà, à peu près celle de la queue au-delà de a + h/2, est perdue. Variance de eta à
+          a = 4,5 : erreur 5,5e-2 (k = 6), 3,1e-4 (k = 8), 6e-6 (k = 10, la troncature) ;
+        - uniforme (source) : eta_m ~ U(-sqrt 3, sqrt 3), la vraie loi, déjà bornée : k milieux de mailles, poids
+          égaux (a ne sert pas) ; variance de la grille 1 - 1/k^2.
+        variance_unite : grille dilatée pour que chaque eta_m discret ait la variance 1 de la loi exacte.
+        """
+        from reduction.pinn import constantes_normalisation          # JAX seulement si on s'en sert
+        m, s = constantes_normalisation(cas)
+        if cas.loi.dist.name == "lognorm":
+            eta, w = np.linspace(-a, a, k), np.exp(-0.5 * np.linspace(-a, a, k)**2)
+            nom = f"grille {k}^{M}, gaussienne tronquée à ±{a:g}"
+        else:
+            eta, w = np.sqrt(3) * ((np.arange(k) + 0.5) * 2 / k - 1), np.ones(k)
+            nom = f"grille {k}^{M}, loi uniforme (milieux)"
+        w = w / w.sum()
+        if variance_unite:
+            var = np.sum(w * eta**2)
+            if var < 0.25:
+                raise ValueError(f"grille {k} points sur ±{a:g} : variance discrète {var:.1e}, la dilater à 1 "
+                                 "enverrait les nœuds extrêmes à ±{:.0f} (prendre k plus grand ou a plus petit)"
+                                 .format(a / np.sqrt(var)))
+            eta = eta / np.sqrt(var)
+            nom += ", variance 1"
+        i = np.array(list(itertools.product(range(k), repeat=M)))
+        obj = cls(cas.phi_inv(m + s * eta[i]), np.prod(w[i], axis=1), nom)
+        obj.eta = eta[i]
+        return obj
+
 
 # --- Dynamiques latentes --------------------------------------------------------------------------------------------
 
@@ -77,6 +114,7 @@ class DynamiqueLatente(ModeleParametrique):
 
     C'est aussi un ModeleParametrique : trajectoires et équilibres latents exacts, puis décodés.
     """
+    conditionne = False                                 # décodeur sans le matériau : decoder(z)
 
     z0 = None                                          # état initial latent, commun à tous les matériaux
 
@@ -589,3 +627,175 @@ class VolumesFinis:
         nuages = self.transporter(dyn, materiaux, t)
         return Statistiques.depuis_volumes_finis(nom or f"{dyn}, {self}", nuages, dyn, materiaux,
                                                  duree=time.perf_counter() - debut)
+
+
+class VolumesFinisNuages(VolumesFinis):
+    """Volumes finis de VolumesFinis (même schéma upwind, même CFL, même gaussienne initiale de largeur 2 dz), avec des
+    statistiques décodées nuage par nuage : la masse de la cellule c du nuage q est décodée par D(c; nu_q), avec le
+    matériau du nuage. Indispensable pour un décodeur conditionné (GalerkinVariete) ; pour un décodeur sans matériau,
+    on retrouve Statistiques.depuis_volumes_finis (moments à l'arrondi près, quantiles à la résolution de
+    l'histogramme : validation/valid_liouville_variete.py).
+
+    boite = "commune" : une boîte pour tous les nuages, celle de main_liouville.py (chemins exacts, marge 15 %), et
+                        le pas de temps commun de main_liouville.py ;
+            "nuage"   : une boîte par nuage, son chemin exact entouré de la même marge absolue que la boîte commune
+                        (15 % de l'étendue de tous les chemins), donc des pas dz propres, jamais plus grands que ceux
+                        de la boîte commune, et un pas de temps propre (CFL du nuage) : les nuages sont des problèmes
+                        indépendants (support, p. 3). Un pas commun, fixé par le nuage le plus contraint, ferait
+                        tourner les autres à petit nombre de Courant, donc plus diffusifs. Une marge relative au seul
+                        chemin du nuage ne suffit pas : l'upwind étale le nuage d'environ sqrt(cellules parcourues)
+                        cellules, qui atteindrait le bord ; avec la marge commune, la paroi est au moins aussi loin
+                        du chemin que dans la boîte commune, et l'étalement absolu plus petit.
+    Diagnostic : bord_nuages (Q, nt), la part de la masse de chaque nuage dans l'anneau de cellules du bord (bords
+    fermés : une masse qui y arrive s'y accumule ; la boîte est alors trop petite) ; masse_bord, son maximum, et
+    masse_bord_ponderee, le maximum en t de sum_q w_q x part, ce qui pèse sur les statistiques.
+    Deux passes par paquets de nuages : (1) vitesses aux faces (gardées) et T aux centres des cellules (plage de
+    l'histogramme) ; (2) transport et accumulation à chaque t_k : moments de T et de u, histogramme de T (masse et
+    moyenne de T par classe) pour les fonctions quantiles, et dans le plan latent les distances de chaque nuage au
+    Dirac exact z_q(t) de la même dynamique, exactes contre un Dirac (pas de transport optimal) :
+        W1 = int |c - z_q| dm,   W2^2 = int |c - z_q|^2 dm = |moyenne - z_q|^2 + tr Cov   (dérive, puis étalement).
+    L'upwind est d'ordre 1 sur les moments mais 1/2 en distance de Wasserstein (Delarue & Lagoutière, 2011).
+    """
+
+    def __init__(self, n1=200, n2=80, cfl=0.9, marge=0.15, largeur=2, seuil=1e-200, moteur="jax", boite="commune",
+                 memoire=2**27, classes=2**17):
+        super().__init__(n1, n2, cfl, marge, largeur, seuil, moteur, paquet=None)
+        if boite not in ("commune", "nuage"):
+            raise ValueError(f"boîte inconnue : {boite} (commune ou nuage)")
+        self.boite, self.memoire, self.classes = boite, memoire, classes
+
+    def __str__(self):
+        return f"volumes finis {self.n1} x {self.n2}, boîte {'commune' if self.boite == 'commune' else 'par nuage'}"
+
+    @staticmethod
+    def decoder(dyn, Z, nus):
+        """D(z; nu_q) en des points propres à chaque nuage, Z (Q, ..., 2) : avec le matériau si le décodeur en dépend."""
+        return dyn.decoder(Z, nus) if dyn.conditionne else dyn.decoder(Z)
+
+    def boites(self, chemins):
+        """Coins (Q, 2) bas et haut des boîtes : commune (englobant tous les chemins) ou une par nuage."""
+        bas, haut = chemins.min(axis=(0, 1)), chemins.max(axis=(0, 1))
+        marge = self.marge * (haut - bas)                                       # marge absolue de la boîte commune
+        if self.boite == "commune":
+            return np.tile(bas - marge, (len(chemins), 1)), np.tile(haut + marge, (len(chemins), 1))
+        return chemins.min(axis=1) - marge, chemins.max(axis=1) + marge
+
+    def transporter(self, dyn, materiaux, t, chemins=None, equilibres=None, nom=None, L=L_QUANTILES):
+        """Transport des nuages et statistiques (Statistiques ; extra : distances latentes, masses, positivité, pas)."""
+        debut = time.perf_counter()
+        t, nus, w = np.asarray(t, dtype=float), materiaux.nus, materiaux.poids
+        Q, n1, n2, nt = len(nus), self.n1, self.n2, len(t)
+        if np.size(dyn.z0) != 2:
+            raise ValueError("volumes finis dans un plan latent : d_u = 2")
+        if chemins is None:
+            chemins = dyn.trajectoires_latentes(nus, t)
+        bas, haut = self.boites(chemins)
+        bords1, bords2 = np.linspace(bas[:, 0], haut[:, 0], n1 + 1, axis=1), np.linspace(bas[:, 1], haut[:, 1], n2 + 1, axis=1)
+        c1, c2 = (bords1[:, 1:] + bords1[:, :-1]) / 2, (bords2[:, 1:] + bords2[:, :-1]) / 2
+        dz1, dz2 = bords1[:, 1] - bords1[:, 0], bords2[:, 1] - bords2[:, 0]                  # (Q,)
+        grille = lambda a, b: np.stack(np.broadcast_arrays(a[:, :, None], b[:, None, :]), axis=-1)
+        centres = grille(c1, c2)                                                             # (Q, n1, n2, 2)
+        dim = np.size(self.decoder(dyn, np.asarray(dyn.z0, dtype=float)[None, None], nus[:1]))
+        B = int(max(1, min(Q, self.memoire // (2 * 8 * n1 * n2 * dim))))                     # D et D^2 d'un paquet
+        paquets = [slice(i, min(i + B, Q)) for i in range(0, Q, B)]
+        commune = self.boite == "commune"
+
+        # 1. Vitesses aux faces intérieures (gardées) et T aux centres (plage de l'histogramme)
+        vitesses, T_cell = [], np.empty((Q, n1 * n2))
+        for sl in paquets:
+            if commune:
+                f1, f2 = grille(bords1[:1, 1:-1], c2[:1])[0], grille(c1[:1], bords2[:1, 1:-1])[0]
+                a1, a2 = dyn.vitesse(f1, nus[sl])[..., 0], dyn.vitesse(f2, nus[sl])[..., 1]
+            else:
+                f1, f2 = grille(bords1[sl, 1:-1], c2[sl]), grille(c1[sl], bords2[sl, 1:-1])
+                a1, a2 = dyn.vitesse_materiaux(f1, nus[sl])[..., 0], dyn.vitesse_materiaux(f2, nus[sl])[..., 1]
+            vitesses.append((a1, a2))
+            T_cell[sl] = temperature_moyenne(self.decoder(dyn, centres[sl].reshape(sl.stop - sl.start, -1, 2), nus[sl]))
+        m1 = np.concatenate([np.abs(a1).max(axis=(1, 2)) for a1, _ in vitesses])
+        m2 = np.concatenate([np.abs(a2).max(axis=(1, 2)) for _, a2 in vitesses])
+        if commune:                                                                          # comme VolumesFinis
+            dts = np.full(Q, self.cfl / (m1.max() / dz1[0] + m2.max() / dz2[0]))
+        else:                                                                                # CFL de chaque nuage
+            dts = self.cfl / (m1 / dz1 + m2 / dz2)
+        programmes = {dt: self.programme(t, dt) for dt in np.unique(dts)}
+        pas = np.array([sum(n for g in programmes[dt] for _, n in g) for dt in dts])
+        bas_T, haut_T = T_cell.min(), T_cell.max()
+        nb = self.classes
+        largeur_T = (haut_T - bas_T) / nb if haut_T > bas_T else 1.0
+
+        # 2. Transport par paquets et accumulation à chaque t_k
+        S0, S1T, S2T = np.zeros(nt), np.zeros(nt), np.zeros(nt)
+        S1u, S2u = np.zeros((nt, dim)), np.zeros((nt, dim))
+        H, HT = np.zeros((nt, nb)), np.zeros((nt, nb))
+        W1, W2, derive = np.empty((Q, nt)), np.empty((Q, nt)), np.empty((Q, nt))
+        masse_nuages, min_P, bord_q = np.empty((nt, Q)), np.inf, np.empty((Q, nt))
+        evoluer = self._evoluer_jax if self.moteur == "jax" else self._evoluer_numpy
+        z0 = np.asarray(dyn.z0, dtype=float)
+        bord = np.ones((n1, n2), dtype=bool)
+        bord[1:-1, 1:-1] = False
+        for sl, (a1, a2) in zip(paquets, vitesses):
+            b = sl.stop - sl.start
+            C = centres[sl].reshape(b, -1, 2)
+            D = self.decoder(dyn, C, nus[sl]).reshape(b, n1 * n2, dim)
+            D2 = D**2
+            T = T_cell[sl]
+            classe = np.minimum(((T - bas_T) / largeur_T).astype(int), nb - 1)
+            d1, d2 = (dz1[0], dz2[0]) if commune else (dz1[sl, None, None], dz2[sl, None, None])
+            Z1, Z2 = centres[sl, ..., 0], centres[sl, ..., 1]
+            p0 = np.exp(-0.5 * (((Z1 - z0[0]) / (self.largeur * d1))**2 + ((Z2 - z0[1]) / (self.largeur * d2))**2))
+            p0 /= p0.sum(axis=(1, 2), keepdims=True) * d1 * d2
+            aire = (d1 * d2) if commune else (dz1[sl] * dz2[sl])[:, None, None]
+
+            def accumuler(k, P, j):
+                """Densités P des nuages j (indices dans le paquet) à l'instant t_k."""
+                nonlocal min_P
+                q = np.arange(sl.start, sl.stop)[j]
+                m = (P * (aire if commune else aire[j])).reshape(len(q), -1)               # masse de chaque cellule
+                Wr = (w[q, None] * m).ravel()
+                Tj = T[j].ravel()
+                S0[k] += Wr.sum()
+                S1T[k] += Wr @ Tj
+                S2T[k] += Wr @ Tj**2
+                S1u[k] += Wr @ D[j].reshape(-1, dim)
+                S2u[k] += Wr @ D2[j].reshape(-1, dim)
+                H[k] += np.bincount(classe[j].ravel(), Wr, nb)
+                HT[k] += np.bincount(classe[j].ravel(), Wr * Tj, nb)
+                mq = m.sum(axis=1)
+                masse_nuages[k, q] = mq
+                min_P = min(min_P, float(P.min()))
+                bord_q[q, k] = m[:, bord.ravel()].sum(axis=1) / mq
+                ecart = C[j] - chemins[q, k][:, None, :]
+                r2 = np.einsum("qci,qci->qc", ecart, ecart)
+                mn = m / mq[:, None]
+                W1[q, k] = np.einsum("qc,qc->q", mn, np.sqrt(r2))
+                W2[q, k] = np.sqrt(np.einsum("qc,qc->q", mn, r2))
+                derive[q, k] = np.linalg.norm(np.einsum("qc,qci->qi", mn, ecart), axis=-1)
+
+            if commune:                                                                      # un transport par paquet
+                for k, P in enumerate(evoluer(p0, a1, a2, d1, d2, programmes[dts[sl.start]])):
+                    accumuler(k, P, slice(None))
+            else:                                                                            # un transport par nuage
+                for j in range(b):
+                    un = slice(j, j + 1)
+                    for k, P in enumerate(evoluer(p0[un], a1[un], a2[un], d1[un], d2[un], programmes[dts[sl.start + j]])):
+                        accumuler(k, P, un)
+        E_T = S1T / S0
+        sd_T = np.sqrt(np.maximum(S2T / S0 - E_T**2, 0.0))
+        E_u = S1u / S0[:, None]
+        sd_u = np.sqrt(np.maximum(S2u / S0[:, None] - E_u**2, 0.0))
+        Q_T = np.empty((L, nt))
+        for k in range(nt):
+            pleines = H[k] > 0
+            Q_T[:, k] = met.quantiles_moyens_ponderes(HT[k, pleines] / H[k, pleines], H[k, pleines], L)
+        if equilibres is None:
+            equilibres = dyn.equilibres_latents(nus)
+        U_eq = self.decoder(dyn, np.asarray(equilibres)[:, None, :], nus)[:, 0]
+        extra = dict(latent=dict(W1=W1, W2=W2, derive=derive), masse_totale=S0, masse_nuages=masse_nuages,
+                     min_P=min_P, masse_bord=float(bord_q.max()), masse_bord_ponderee=float((w @ bord_q).max()),
+                     bord_nuages=bord_q, dt=float(dts.min()), dts=dts, pas=int(pas.max()), pas_nuages=pas,
+                     boites=(bas, haut), dz=(dz1, dz2), plage_T=(bas_T, haut_T), classes=nb, paquet=B, chemins=chemins)
+        return Statistiques(nom or f"{dyn}, {self}", t, E_T, sd_T, Q_T, E_u, sd_u,
+                            *Statistiques._equilibre(U_eq, w, L), time.perf_counter() - debut, extra)
+
+    def propager(self, dyn, materiaux, t, nom=None):
+        return self.transporter(dyn, materiaux, t, nom=nom)

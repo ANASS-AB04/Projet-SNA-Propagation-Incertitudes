@@ -62,6 +62,18 @@ class Config:
     float32: bool = False
 
 
+def constantes_normalisation(cas):
+    """(m, s) de la normalisation p = (phi(nu) - m) / s de loi_jax : p suit N(0, 1) (log-normale) ou U(-sqrt 3, sqrt 3)
+    (uniforme), composante par composante. Même arithmétique que loi_jax."""
+    loi = cas.loi
+    if loi.dist.name == "lognorm":
+        s = float(np.sqrt(np.log(1 + loi.var() / loi.mean()**2)))
+        return float(np.log(loi.mean()) - s**2 / 2), s
+    if loi.dist.name == "uniform":
+        return float(loi.mean()), float(loi.std())
+    raise NotImplementedError(loi.dist.name)
+
+
 def loi_jax(cas):
     """Tirage de nu et normalisation p = (phi(nu) - m) / s en JAX, pour les lois des deux cas (log-normale, uniforme)."""
     loi, v = cas.loi, np.array([0.5, 1.0, 2.0])
