@@ -155,6 +155,41 @@ compris : [docs/reduction_non_lineaire_explications.md](docs/reduction_non_linea
 `python3 presentation/figures_variete.py` après `main_variete.py`, puis `pdflatex reduction_non_lineaire.tex` deux fois
 dans `presentation/`). Figures de synthèse : `resultats/variete_{conductivite,source}.png`.
 
+## Liouville en volumes finis sur la variété, nombre de modes, maillages, coûts
+
+- **Nombre de modes.** Le seuil est le bruit mesuré des clichés : tolérance du BDF et erreur de discrétisation contre
+  le problème continu, 60 à 3500 fois plus grande. On garde le plus petit ordre dont la troncature passe sous ce
+  bruit (critère d'énergie, Weyl, angles de Wedin) : le décodeur corrige r = 14, 19, 23 modes en conductivité pour
+  N + 1 = 51, 75, 102, et r = 2 en source. Contre le continu, il vaut celui qui corrige tout le complément (48 modes),
+  à 3 % près : le reste n'est que du bruit.
+- **Maillages.** N + 1 = 75 et 102 mailles, pour que les interfaces 1/3 et 2/3 tombent sur des nœuds (`--N` dans
+  `main.py`, `main_reference.py`, `main_variete.py`, `main_liouville_variete.py`). À N = 50, l'erreur de
+  discrétisation (1.5e-4 sur E[T(t)]) dépasse l'IC de la référence. Les références 2^20 à N = 74 et 101 restent à
+  calculer sur PlaFRIM.
+- **Matériaux latents.** Grille k³ de η = p(ν). En conductivité : gaussienne tronquée à ±4.5 et normalisée, k = 10
+  (règle des trapèzes, moments à 2e-8). En source : la loi uniforme exacte, sur des milieux dilatés à la variance 1
+  (moments exacts). Sur la loi de T, la grille est 10 fois moins juste que le QMC en conductivité.
+- **Volumes finis upwind par nuage.** Chaque nuage est transporté par la Galerkin sur la variété, puis décodé avec
+  son matériau. Les ordres sont 1 sur les moments et 1/2 en Wasserstein, comme le prévoit la théorie. Leur erreur à
+  200 × 80 (≈ 2e-3) est la même pour la POD et pour la variété : 100 fois l'erreur de réduction, qu'on ne voit que
+  par les caractéristiques.
+- **Coûts.** Le complet exact coûte 0.5 ms par matériau à N = 50. Sans hyper-réduction, la Galerkin sur la variété
+  coûte O(N r) par évaluation et ne bat le meilleur complet qu'en source, au-delà de N ≈ 200. Le gain vient de la
+  quadrature : 10³ nœuds au lieu de 2^20 tirages, pour le complet comme pour le réduit.
+
+| N = 50, max_t \|ΔE[T(t)]\| | conductivité | source |
+|---|---|---|
+| IC de la référence | 9.7e-5 | 2.8e-5 |
+| discrétisation (contre le continu) | 1.5e-4 | 1.5e-4 |
+| réduction : POD / variété à r modes (caractéristiques, apparié au complet) | 1.9e-3 / 2.3e-5 | 7.4e-4 / 1.6e-5 |
+| volumes finis 200 × 80 (contre les caractéristiques) | 1.9e-3 à 2.3e-3 | 1.8e-3 |
+
+Note détaillée (choix, calculs, tests, résultats, références) : [docs/liouville_variete.md](docs/liouville_variete.md).
+Présentation : [presentation/liouville_variete.pdf](presentation/liouville_variete.pdf) (figures :
+`python3 presentation/figures_liouville_variete.py` après `main_modes.py`, `main_liouville_variete.py` et
+`main_vitesses.py`, puis `pdflatex liouville_variete.tex` deux fois dans `presentation/`). Figures de synthèse :
+`resultats/{modes,liouville_variete,vitesses}_{conductivite,source}.png`.
+
 ## Installation
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     # CPU ; sur PlaFRIM : plafrim/installer.sh
@@ -182,11 +217,19 @@ JAX récent impose numpy ≥ 2.2 et scipy ≥ 1.15 : un venv autonome évite les
     python3 validation/valid_variete.py      # variété conditionnée : POD retrouvée, Galerkin, pertes, borne a posteriori (~1 min)
     python3 main_variete.py --cas source     # variété + Galerkin : entraîne (≈ 12 min par perte ; --rapide : essai) ou charge, puis évalue
     python3 presentation/figures_variete.py  # figures de la présentation sur la variété (≈ 10 s, après main_variete.py)
+    python3 main.py --N 74                   # Monte Carlo de production à N + 1 = 75 mailles (fichiers suffixés _N74)
+    python3 main_modes.py                    # nombre de modes au seuil du bruit, erreur de discrétisation (--decodeurs : r modes contre 48)
+    python3 main_variete.py --cas conductivite --modes 14 --pertes complete   # décodeur à r modes (≈ 20 min)
+    python3 validation/valid_liouville_variete.py   # grille, volumes finis par nuage au bit près, ordres, produit A·D (≈ 15 s)
+    python3 main_liouville_variete.py --cas source --quadrature --convergence   # Liouville sur la variété (≈ 40 min ; conductivité ≈ 55 min)
+    python3 main_vitesses.py                 # coûts hors ligne et en ligne, seuil de rentabilité
+    python3 presentation/figures_liouville_variete.py   # figures de la présentation (après les trois scripts précédents)
 
 Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `resultats/`, les PINN entraînés dans
 `resultats/pinn_<cas>_<problème>.pkl`, les décodeurs de la variété dans `resultats/variete_<cas>_<perte>.pkl`.
-`--figure` refait les figures de `main_reference.py`, `main_pinn.py`, `main_comparaison.py`, `main_liouville_pinn.py` et
-`main_variete.py` depuis ces fichiers, sans recalcul.
+`--figure` refait les figures de `main_reference.py`, `main_pinn.py`, `main_comparaison.py`, `main_liouville_pinn.py`,
+`main_variete.py`, `main_modes.py`, `main_liouville_variete.py` et `main_vitesses.py` depuis ces fichiers, sans
+recalcul. Aux autres maillages, les fichiers sont suffixés `_N74`, `_N101` ; les décodeurs à r modes, `_r14`, `_r2`.
 
 ## Structure
 
@@ -202,10 +245,10 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
         lineaire.py      POD, sous-espace actif, dynamique latente de Galerkin
         pinn.py          PINN paramétriques (JAX, optax) : ansatz, perte en énergie, entraînement
         modeles.py       choix POD ou PINN (ou complet) : interface commune
-        liouville.py     Liouville réduite : matériaux QMC, dynamiques latentes (Galerkin, opérateurs appris sur le
-                         PINN), caractéristiques, volumes finis, erreurs contre la référence
+        liouville.py     Liouville réduite : matériaux QMC ou en grille, dynamiques latentes (Galerkin, opérateurs
+                         appris sur le PINN), caractéristiques, volumes finis (boîte commune ou par nuage), erreurs
         variete.py       encodeur-décodeur conditionné par le matériau, perte (borne a posteriori), Galerkin sur la
-                         variété
+                         variété ; produit A·D tridiagonal
         affichage.py     figure de synthèse du modèle réduit
     validation/
         valid_*.py       vérification du code : solutions et espérances exactes
@@ -213,7 +256,8 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
         references.py    références exactes (affinité, Gauss-Hermite) indépendantes du Monte Carlo
         solutions_exactes.py  problème continu : équilibre exact, série exacte (source), différences finies fines
     plafrim/             installation de JAX (CPU ou GPU), vérification, scripts de soumission Slurm
-    docs/                notes détaillées : modèles réduits linéaire et non linéaire, vérification et validation
+    docs/                notes détaillées : modèles réduits linéaire et non linéaire, Liouville sur la variété,
+                         vérification et validation
     presentation/        présentations Beamer et scripts de leurs figures
     main.py              étude Monte Carlo des deux cas
     main_reduction.py    modèle réduit linéaire des deux cas
@@ -223,6 +267,9 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
     main_liouville.py    Liouville en volumes finis avec la POD (20 matériaux)
     main_liouville_pinn.py  Liouville réduite avec la POD ou le PINN, contre le Monte Carlo de référence
     main_variete.py      variété conditionnée + Galerkin, contre la POD, le PINN et la référence
+    main_modes.py        nombre de modes au seuil du bruit mesuré, erreur de discrétisation contre le continu
+    main_liouville_variete.py  Liouville en volumes finis par nuage sur la variété, grille de matériaux, bilan d'erreur
+    main_vitesses.py     coûts hors ligne et en ligne, seuil de rentabilité de la réduction
     visualiser.py        figures du régime transitoire
 
 ## Références
@@ -233,4 +280,5 @@ Les figures et les trajectoires (`.npz`, non versionnées) sont écrites dans `r
 - Owen, *Scrambled net variance for integrals of smooth functions*, Annals of Statistics 25 (1997), 1541–1562.
 - Lee, Carlberg, *Model reduction of dynamical systems on nonlinear manifolds using deep convolutional autoencoders*,
   Journal of Computational Physics 404 (2020), 108973. Les autres références de la variété sont dans
-  [docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md).
+  [docs/reduction_non_lineaire.md](docs/reduction_non_lineaire.md), celles de la Liouville sur la variété (upwind,
+  seuils de bruit, quadrature, coûts) dans [docs/liouville_variete.md](docs/liouville_variete.md).

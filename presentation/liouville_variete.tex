@@ -1,0 +1,290 @@
+% Présentation : Liouville sur l'espace latent de la variété (partie 2, étape 3) : volumes finis par nuage, nombre de
+% modes, maillages, coûts
+% Compilation : cd presentation && pdflatex liouville_variete.tex && pdflatex liouville_variete.tex
+% Figures : python3 presentation/figures_liouville_variete.py (après main_modes.py, main_liouville_variete.py et
+% main_vitesses.py)
+% Note détaillée : docs/liouville_variete.md
+\documentclass[aspectratio=169, 11pt]{beamer}
+\usetheme[progressbar=frametitle, numbering=fraction, sectionpage=none]{metropolis}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb, mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\graphicspath{{figures/}}
+
+\definecolor{bleu}{HTML}{1F4E79}
+\definecolor{rouge}{HTML}{B22222}
+\setbeamercolor{alerted text}{fg=rouge}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\cit}[1]{{\footnotesize\textcolor{gray}{[#1]}}}   % citation dans le texte
+\newcommand{\e}[2]{#1\cdot10^{#2}}
+
+\title{Liouville sur l'espace latent de la variété}
+\subtitle{Partie 2, étape 3 : volumes finis par nuage, nombre de modes, maillages, coûts}
+\author{Anass Aboufadel}
+\date{Décembre 2026}
+
+\begin{document}
+
+\maketitle
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Ce qui était demandé, et ce qui a été ajusté}
+  \scriptsize\renewcommand{\arraystretch}{1.3}
+  \newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+  \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}YY@{}}
+    \toprule
+    Demande & Difficulté & Ce qui est fait \\
+    \midrule
+    maillages 75 et 100 & interfaces $x = 1/3, 2/3$ entre deux nœuds : ordre 2 $\to$ 1 en conductivité &
+      $N + 1 = 75$ et $102$ mailles : interfaces sur des nœuds \\
+    gaussienne tronquée et normalisée pour $\eta$ & juste en conductivité ($\eta \sim \mathcal N(0,1)$) ;
+      en source, $\eta \sim \mathcal U(-\sqrt3, \sqrt3)$ & conductivité : tronquée à $\pm 4.5$ ;
+      source : loi uniforme exacte \\
+    volumes finis upwind & chaque loi conditionnelle est un Dirac : l'upwind le diffuse &
+      faits, et comparés aux caractéristiques de la même dynamique \\
+    nombre de vecteurs & $d_u = 2$ imposé par la Liouville 2D \cit{Iollo, p.~2} &
+      nombre $r$ de modes corrigés par le décodeur, au seuil du bruit mesuré \\
+    vitesses & complet exact : 0.5 ms par matériau à $N = 50$ &
+      mesurées ; gain de la quadrature séparé de celui de la réduction \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Nombre de modes : le seuil est le bruit mesuré}
+  \vspace{-0.4em}
+  \centering\includegraphics[width=0.66\textwidth]{lv_modes}
+  \raggedright\vspace{-0.4em}
+  \begin{itemize}\scriptsize
+    \item Bruit des clichés : tolérance du BDF, $E_\mathrm{BDF}$ ; discrétisation, $E_\mathrm{disc} = X_N - X_c$
+      (continu : série exacte, différences finies à 2550 mailles), \alert{60 à 3500 fois plus grande}.
+    \item $d^* = \min\{d : \|(I - P_d)X\|_F \le \|E_\mathrm{disc}\|_F\}$, pas plus précis que le modèle « vérité »
+      \cit{Quarteroni, Manzoni \& Negri, 2016} ; $\sigma_i < \|E\|_2$ peut venir du bruit seul
+      \cit{Stewart \& Sun, 1990} ; bruit structuré et mesuré, pas blanc \cit{Gavish \& Donoho, 2014}.
+    \item $r = d^* - 2$ : \alert{14, 19, 23} en conductivité ($E_\mathrm{disc}$ en $h^2$), \alert{2} en source
+      (ordre 1) ; au-delà, les modes changent d'un maillage au continu \cit{Wedin, 1972}.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Le reste n'est que du bruit}
+  \footnotesize
+  \textbf{$r$ modes contre tout le complément} ($N = 50$, Galerkin sur la variété, 100 matériaux de test ; moments
+  par quadrature)\par\vspace{0.2em}
+  \centering\scriptsize
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    & champ / discret & champ / continu & $\max_t|\Delta E[T]|$ / discret & / continu \\
+    \midrule
+    conductivité : modèle discret & -- & $\e{1.5}{-4}$ & -- & $\e{1.5}{-4}$ \\
+    \quad décodeur à 48 modes & $\e{8.1}{-4}$ & $\e{8.3}{-4}$ & $\e{2.8}{-5}$ & $\e{1.8}{-4}$ \\
+    \quad décodeur à $r = 14$ modes & $\e{8.2}{-4}$ & $\e{8.4}{-4}$ & $\e{2.4}{-5}$ & $\e{1.7}{-4}$ \\
+    source : modèle discret & -- & $\e{2.2}{-3}$ & -- & $\e{1.5}{-4}$ \\
+    \quad décodeur à 48 modes & $\e{8.9}{-5}$ & $\e{2.2}{-3}$ & $\e{1.0}{-6}$ & $\e{1.5}{-4}$ \\
+    \quad décodeur à $r = 2$ modes & $\e{1.4}{-4}$ & $\e{2.2}{-3}$ & $\e{8.2}{-7}$ & $\e{1.5}{-4}$ \\
+    \bottomrule
+  \end{tabular}
+  \raggedright
+  \begin{itemize}\footnotesize
+    \item Contre le continu, \alert{même erreur à 3\,\% près} : les modes en plus ne font que reproduire l'erreur du
+      schéma. En conductivité, les $\e{8}{-4}$ viennent de l'entraînement, pas des modes écartés.
+    \item Discrétisation de $E[T(t)]$ : $\e{1.5}{-4}$, $\e{6.9}{-5}$, $\e{3.7}{-5}$ pour $N + 1 = 51, 75, 102$
+      (ordre 2.00) ; IC de la référence à $N = 50$ : $\e{9.7}{-5}$ et $\e{2.8}{-5}$.
+      \alert{À $N = 50$, c'est le maillage qui limite}, pas le Monte Carlo.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Matériaux latents : la grille}
+  \footnotesize
+  \begin{columns}[T]
+    \begin{column}{0.42\textwidth}
+      $\eta_q = p(\nu_q)$, poids $w_q$, grille $k^3$ \cit{Iollo, p.~3}.\par\smallskip
+      \textbf{Conductivité} : $k$ points de $[-a, a]$, $w \propto e^{-\eta^2/2}$, $\sum w_q = 1$. Trapèzes sur $\R$
+      \cit{Trefethen \& Weideman, 2014} ; par Poisson ($k$ pair, $h = 2a/(k-1)$) :
+      \[ \mathrm{var}(\eta) - 1 \approx 2\Big(\frac{2\pi}{h}\Big)^2 e^{-2\pi^2/h^2} \]
+      $a = 4.5$ : $\e{5.5}{-2}$, $\e{3.1}{-4}$, $\e{-6}{-6}$ pour $k = 6, 8, 10$.\par\smallskip
+      \textbf{Source} : milieux de $[-\sqrt3, \sqrt3]$, dilatés à la variance 1 : $T$ affine en $\eta$,
+      \alert{moments exacts} ($10^{-15}$).
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \centering\scriptsize
+      \begin{tabular}{@{}lccc@{}}
+        \toprule
+        conductivité & $Q$ & $\max_t|\Delta E[T]|$ & $W_1/\sigma$ \\
+        \midrule
+        grille $a = 4.5$, $k = 8$ & 512 & $\e{1.9}{-6}$ & 0.18 \\
+        \textbf{grille $a = 4.5$, $k = 10$} & 1000 & $\mathbf{\e{1.7}{-8}}$ & 0.12 \\
+        grille $a = 3$, $k = 10$ & 1000 & $\e{3.1}{-5}$ & 0.065 \\
+        QMC \cit{Owen, 1997} & 1024 & $\e{6.3}{-6}$ & \textbf{0.012} \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      \raggedright
+      \begin{itemize}
+        \item Moments : 400 fois mieux que le QMC.
+        \item \alert{Loi de $T$ : 10 fois moins bien} : atomes espacés de $h = 1$, masse sur peu d'atomes,
+          $W_1 = O(1/k)$.
+        \item Source : la grille gagne aussi sur la loi (0.0064 contre 0.010).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Volumes finis upwind, nuage par nuage}
+  \footnotesize
+  \[ \partial_t p_q + \nabla_z\cdot\big(g(z, \nu_q)\, p_q\big) = 0, \qquad p_q(0) \approx \delta_{z_0}, \qquad
+     g = J^+ f_\nu(D) \]
+  \vspace{-0.8em}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item L'algorithme de \texttt{main\_liouville.py} : flux upwind, CFL 0.9, gaussienne initiale de largeur
+          $2\Delta z$ \cit{Iollo, p.~3}.
+        \item \alert{Chaque nuage décodé avec son matériau} : $T_q(c) = T(D(c;\nu_q))$ ; atomes
+          $(T_q(c), w_q\,p_q(c,t))$.
+        \item Boîte commune, ou une boîte par nuage (chemin $\pm$ la même marge absolue, pas de temps propre).
+        \item Avec $N_\theta \equiv 0$ : les volumes finis existants, au bit près (test).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Ce que l'upwind fait d'un Dirac} (vitesse $c$ constante) : une marche aléatoire.
+      \begin{itemize}
+        \item moyenne exacte, $c\,t$ ; variance $|c|\,\Delta z\, t - c^2 \sum_n \Delta t_n^2$ ;
+        \item $W$ d'ordre $\tfrac12$ \cit{Delarue \& Lagoutière, 2011}, moments d'ordre 1.
+      \end{itemize}
+      \textbf{Distances au Dirac exact}, sans transport optimal :
+      \[ W_1 = \sum_c m_c |c - z_q|, \quad W_2^2 = |\bar c - z_q|^2 + \operatorname{tr}\operatorname{Cov} \]
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{$N = 50$ : les volumes finis cachent ce qu'apporte la variété}
+  \vspace{-0.4em}
+  \centering\includegraphics[width=0.66\textwidth]{lv_liouville_t}
+  \raggedright\vspace{-0.4em}
+  \begin{itemize}\scriptsize
+    \item Caractéristiques (1000 matériaux) : variété au plancher, écart au complet \alert{$\e{2.3}{-5}$ et
+      $\e{1.6}{-5}$}, 80 et 45 fois sous la POD.
+    \item Volumes finis $200 \times 80$ (216 nuages) : $\e{1.9}{-3}$ à $\e{2.3}{-3}$ et $\e{1.8}{-3}$, \alert{les
+      mêmes pour la POD et la variété} : c'est l'erreur des volumes finis. Comme \texttt{main\_liouville.py}
+      ($\e{1.9}{-3}$, $\e{1.8}{-3}$).
+    \item Loi de $T$ : la diffusion élargit chaque nuage ; $W_1/\sigma$ 10 fois celui des caractéristiques à
+      $t = 1$ en source, $\approx 1$ à $t = 0.1$.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Convergence des volumes finis vers les caractéristiques}
+  \vspace{-0.4em}
+  \centering\includegraphics[width=0.7\textwidth]{lv_convergence}
+  \raggedright\vspace{-0.3em}
+  \begin{itemize}\footnotesize
+    \item 64 nuages, de $50 \times 20$ à $400 \times 160$ : ordre \alert{1 sur les moments}, \alert{$\tfrac12$ en
+      Wasserstein} \cit{Delarue \& Lagoutière, 2011}, comme prévu.
+    \item Descendre à $\e{2}{-5}$ : 50 fois plus fin par direction, soit $50^3$ fois le coût (3 à 5 s par nuage à
+      $400 \times 160$) : \alert{plusieurs jours par nuage}.
+    \item Boîte par nuage : $-15$ à $-20\,\%$ en conductivité (les matériaux extrêmes étirent la boîte commune),
+      $-3$ à $-8\,\%$ en source. Masse au bord : $< 10^{-12}$ pondérée.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Bilan d'erreur ($N = 50$, $\max_t |\Delta E[T(t)]|$)}
+  \centering\small\renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Source d'erreur & conductivité & source \\
+    \midrule
+    bruit de la référence (IC à 95\,\%, $2^{20}$ tirages) & $\e{9.7}{-5}$ & $\e{2.8}{-5}$ \\
+    discrétisation (discret contre continu) & $\e{1.5}{-4}$ & $\e{1.5}{-4}$ \\
+    grille de matériaux ($10^3$, contre quadrature exacte) & $\e{1.7}{-8}$ & $10^{-15}$ \\
+    réduction : POD & $\e{1.9}{-3}$ & $\e{7.4}{-4}$ \\
+    réduction : variété à $r$ modes & $\mathbf{\e{2.3}{-5}}$ & $\mathbf{\e{1.6}{-5}}$ \\
+    volumes finis $200 \times 80$ & $\e{1.9}{-3}$ -- $\e{2.3}{-3}$ & $\e{1.8}{-3}$ \\
+    \bottomrule
+  \end{tabular}
+  \raggedright
+  \begin{itemize}\footnotesize
+    \item Par les caractéristiques, \alert{la variété n'est plus la source d'erreur} : sous le bruit de la
+      référence ; contre le continu, le maillage domine.
+    \item Par les volumes finis, ce sont eux qui dominent, de 10 à 100 fois.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Coûts : quand la réduction rapporte-t-elle ?}
+  \vspace{-0.4em}
+  \centering\includegraphics[width=0.6\textwidth]{lv_couts}
+  \raggedright\vspace{-0.4em}
+  \begin{itemize}\scriptsize
+    \item À $N = 50$, par matériau : complet exact 0.5 ms, complet BDF creux 17 ms (un matériau à la fois),
+      variété 15 ms, volumes finis 1.3 s ; hors ligne : 19 min, l'entraînement \cit{Benner, Gugercin \& Willcox,
+      2015}.
+    \item \alert{La réduction ne rapporte pas ici} : sans hyper-réduction, la variété coûte $O(Nr)$ par évaluation,
+      le complet creux (tridiagonal) $O(N)$ par pas. Elle ne passe devant le complet exact ($O(N^3)$) qu'au-delà de
+      $N \approx 330$ (conductivité) ou 200 (source). Contre le meilleur complet : jamais en conductivité ($r$
+      croît comme $N^{0.7}$)~; en source, 4 à 25\,\% de moins entre $N \approx 200$ et 815, remboursés après 1 à 6
+      millions de matériaux.
+    \item \alert{Le gain est la quadrature} : $10^3$ matériaux au lieu de $2^{20}$ tirages, plus précis sur $E[T]$
+      ($\e{1.7}{-8}$ contre l'IC $\e{9.7}{-5}$), \emph{pour le complet aussi} : 0.5 s au lieu de 9 min.
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Bilan et suite}
+  \textbf{Bilan}
+  \begin{itemize}\footnotesize
+    \item Nombre de modes au seuil du bruit mesuré : $r = 14$ (conductivité), $2$ (source) à $N = 50$ ; le reste
+      n'est que du bruit (preuve contre le continu).
+    \item Volumes finis par nuage sur la variété : conservatifs, ordres 1 et $\tfrac12$, mais leur erreur
+      ($\e{2}{-3}$) est 100 fois celle de la réduction. Avec un état initial fixé, les caractéristiques sont
+      exactes, et ce sont elles qui montrent la variété.
+    \item Gaussienne tronquée : excellente pour les moments, moins bonne que le QMC pour la loi de $T$.
+    \item Le gain de temps vient de la quadrature, pas de la réduction (1D, opérateur tridiagonal).
+  \end{itemize}
+  \textbf{Suite}
+  \begin{enumerate}\footnotesize
+    \item PlaFRIM : références $2^{20}$, décodeurs et Liouville à $N + 1 = 75$ et $102$.
+    \item Hyper-réduction du décodeur pour que la Galerkin coûte $O(r)$ \cit{Chaturantabut \& Sorensen, 2010}~;
+      schéma d'ordre plus élevé ou particules pour le transport.
+  \end{enumerate}
+\end{frame}
+
+% -----------------------------------------------------------------------------------------------------
+\begin{frame}{Références}
+  \tiny\setlength{\parskip}{3pt}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Benner, Gugercin \& Willcox, 2015]} P. Benner, S. Gugercin, K. Willcox, A survey of
+      projection-based model reduction methods for parametric dynamical systems, \emph{SIAM Review}
+      57(4):483--531.\par
+      \textcolor{gray}{[Chaturantabut \& Sorensen, 2010]} S. Chaturantabut, D. C. Sorensen, Nonlinear model
+      reduction via discrete empirical interpolation, \emph{SIAM J. Sci. Comput.} 32(5):2737--2764.\par
+      \textcolor{gray}{[Delarue \& Lagoutière, 2011]} F. Delarue, F. Lagoutière, Probabilistic analysis of the upwind
+      scheme for transport equations, \emph{Arch. Ration. Mech. Anal.} 199:229--268.\par
+      \textcolor{gray}{[Gavish \& Donoho, 2014]} M. Gavish, D. L. Donoho, The optimal hard threshold for singular
+      values is $4/\sqrt3$, \emph{IEEE Trans. Inf. Theory} 60(8):5040--5053.\par
+      \textcolor{gray}{[Iollo]} A. Iollo, \emph{Réduction d'incertitude par l'équation de Liouville}, support de
+      cours.\par
+      \textcolor{gray}{[Owen, 1997]} A. B. Owen, Scrambled net variance for integrals of smooth functions,
+      \emph{Ann. Statist.} 25:1541--1562.\par
+    \end{column}
+    \begin{column}{0.49\textwidth}\raggedright
+      \textcolor{gray}{[Quarteroni, Manzoni \& Negri, 2016]} A. Quarteroni, A. Manzoni, F. Negri, \emph{Reduced Basis
+      Methods for Partial Differential Equations}, Springer.\par
+      \textcolor{gray}{[Stewart \& Sun, 1990]} G. W. Stewart, J.-G. Sun, \emph{Matrix Perturbation Theory},
+      Academic Press.\par
+      \textcolor{gray}{[Trefethen \& Weideman, 2014]} L. N. Trefethen, J. A. C. Weideman, The exponentially
+      convergent trapezoidal rule, \emph{SIAM Review} 56(3):385--458.\par
+      \textcolor{gray}{[Wedin, 1972]} P.-Å. Wedin, Perturbation bounds in connection with singular value
+      decomposition, \emph{BIT} 12:99--111.\par
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\end{document}

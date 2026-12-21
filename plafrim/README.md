@@ -11,6 +11,9 @@ Monte Carlo de référence, entraînement des PINN, comparaison POD / PINN et va
 | `pinn.sbatch` | `main_pinn.py` : entraînement des PINN d'un cas (ou d'un seul problème) |
 | `comparaison.sbatch` | `main_comparaison.py` : POD et PINN contre le modèle complet et le continu |
 | `variete.sbatch` | `main_variete.py` : variété conditionnée + Galerkin d'un cas (3 pertes en parallèle, puis évaluation) |
+| `decodeurs.sbatch` | `main_variete.py --N --modes r` : jusqu'à 3 décodeurs à r modes en parallèle (cas, maillage, r), puis évaluations |
+| `liouville_variete.sbatch` | `main_liouville_variete.py` : Liouville en volumes finis sur la variété, un cas et un maillage |
+| `vitesses.sbatch` | `main_vitesses.py` : coûts hors ligne et en ligne, N = 50 à 1631 (nœud seul : mesures de temps) |
 | `env.sh` | commun aux scripts : trouve et active le venv, se place à la racine du projet |
 
 ## Deux clusters
@@ -110,6 +113,36 @@ sbatch plafrim/variete.sbatch source               # journaux : plafrim/sna-vari
 ```
 
 Enchaînement par dépendances : `sbatch --dependency=afterok:<tâche1>:<tâche2> plafrim/comparaison.sbatch source`.
+
+**Liouville sur la variété, autres maillages, coûts** (note [`docs/liouville_variete.md`](../docs/liouville_variete.md)).
+Les clichés BDF des maillages N = 74 et 101 (`main.py --N`) et le nombre de modes (`main_modes.py`) se calculent en
+local en quelques minutes ; les copier avec les décodeurs à N = 50 :
+
+```bash
+rsync -av -e "ssh -o ControlPath=$HOME/.ssh/plafrim-sna.sock" resultats/monte_carlo_*.npz resultats/modes_*.npz \
+      resultats/reference_*.npz resultats/variete_*.pkl formation:projet_SNA/resultats/   # depuis la machine locale
+```
+
+Puis, sur le frontal (les numéros de tâches de `sbatch --parsable` servent aux dépendances) :
+
+```bash
+r1=$(sbatch --parsable plafrim/reference.sbatch conductivite --N 74 --sans-convergence)
+r2=$(sbatch --parsable plafrim/reference.sbatch conductivite --N 101 --sans-convergence)
+r3=$(sbatch --parsable plafrim/reference.sbatch source --N 74 --sans-convergence)
+r4=$(sbatch --parsable plafrim/reference.sbatch source --N 101 --sans-convergence)
+d1=$(sbatch --parsable --dependency=afterok:$r1:$r2:$r3 plafrim/decodeurs.sbatch \
+     "conductivite 74 19" "conductivite 101 23" "source 74 2")
+d2=$(sbatch --parsable --dependency=afterok:$r4 plafrim/decodeurs.sbatch "source 101 2")
+sbatch --dependency=afterok:$d1 plafrim/liouville_variete.sbatch conductivite --N 74   # idem --N 101, source
+```
+
+À N = 50, la Liouville sur la variété (`--quadrature --convergence`) et les coûts ont été calculés en local ;
+`liouville_variete.sbatch` et `vitesses.sbatch` permettent de les refaire sur un nœud.
+
+Les valeurs de r sont celles de `main_modes.py` (tableau de `resultats/modes_<cas>.png`). Une référence à
+N = 101 dure environ 45 min sur 24 cœurs (coût en N^3) ; un essai à 2^14 tirages (`--n-ref 14`, qui écrit le même
+fichier, remplacé ensuite par la vraie référence) cale la limite de temps si besoin.
+
 Autres réglages : les options de `main_pinn.py` suivent le problème, par exemple
 `sbatch plafrim/pinn.sbatch source transitoire --adam 40000 --largeur 96`.
 
@@ -119,7 +152,8 @@ Depuis la machine locale :
 
 ```bash
 rsync -av -e "ssh -o ControlPath=$HOME/.ssh/plafrim-sna.sock" \
-      --include="pinn_*" --include="comparaison_*" --include="reference_*" --include="variete_*" --exclude="*" \
+      --include="pinn_*" --include="comparaison_*" --include="reference_*" --include="variete_*" \
+      --include="liouville_variete_*" --include="vitesses_*" --exclude="*" \
       formation:projet_SNA/resultats/ resultats/
 ```
 

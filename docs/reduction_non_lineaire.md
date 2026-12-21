@@ -372,6 +372,8 @@ Caractéristiques aux mêmes $Q = 2^8$ nœuds QMC pour toutes les lignes (métho
 
 **Suite.**
 1. Volumes finis par matériau : décoder chaque nuage $p_q$ avec $\nu_q$, pour comparer au transport en grille.
+   Fait : [liouville_variete.md](liouville_variete.md), avec le nombre de modes au seuil du bruit, les maillages
+   $N + 1 = 75$ et 102 et les coûts.
 2. Entraîner plus longtemps, et avec plus de matériaux dans les queues (option `--n-app`), pour le matériau n° 429.
 3. Version non intrusive : le même décodeur entraîné sur le PINN, avec une dynamique latente apprise comme
    `InferenceOperateurs`.
