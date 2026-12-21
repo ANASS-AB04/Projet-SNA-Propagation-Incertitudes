@@ -271,11 +271,13 @@ def tracer(d, fichier, titre):
         if "latent" in l:
             ax[2].semilogy(t[1:], l["latent"]["W1"][1:], st, color=c, lw=1.5)
     ax[0].set(xlabel="$t$", ylabel="$|E[T(t)] - E_{ref}[T(t)]|$", title="Moyenne de $T(t)$ contre la référence",
-              ylim=(1e-7, None))
+              ylim=(1e-10, None))                              # légende sous les courbes
     ax[1].set(xlabel="$t$", ylabel="$W_1/\\sigma$", title="Loi de $T(t)$ contre la référence ($W_1 / \\sigma_{ref}$)")
     ax[2].set(xlabel="$t$", ylabel="$\\sum_q w_q W_1(p_q, \\delta_{z_q})$",
               title="Plan latent : distance de chaque nuage\nau Dirac exact de la même dynamique")
     legende(ax[0], d, quois, [Patch(color="0.88", label="IC 95 % de la référence")], loc="lower right")
+    bas, haut = ax[1].get_ylim()
+    ax[1].set_ylim(bas, haut * (haut / bas)**0.8)                      # légende au-dessus des courbes
     legende(ax[1], d, quois, loc="upper right")
     legende(ax[2], d, [q for q in quois if q != "car"], loc="upper right")
 
@@ -292,7 +294,7 @@ def tracer(d, fichier, titre):
         ax[3].set(xlabel="nombre de matériaux $Q$",
                   ylabel="max$_t$ max(|ΔE[T]|, |Δσ[T]|) / σ[T]\n(contre la quadrature exacte)",
                   title="Quadrature des matériaux latents (modèle complet)")
-        ax[3].legend(fontsize=6)
+        ax[3].legend(fontsize=6, loc="upper right")
     else:
         ax[3].axis("off")
     if "convergence" in d:
